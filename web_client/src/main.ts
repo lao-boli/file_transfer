@@ -478,6 +478,17 @@ function renderSelection() {
   document.querySelector('#selected-count')!.textContent = String(selected.size);
 }
 
+function updateFileSelectionVisuals() {
+  document.querySelectorAll<HTMLInputElement>('[data-select]').forEach((input) => {
+    const isSelected = selected.has(input.dataset.select!);
+    input.checked = isSelected;
+    input.closest('.grid-item')?.classList.toggle('selected', isSelected);
+  });
+  const selectAll = document.querySelector<HTMLInputElement>('#select-all')!;
+  selectAll.checked = entries.length > 0 && selected.size === entries.length;
+  selectAll.indeterminate = selected.size > 0 && selected.size < entries.length;
+}
+
 async function uploadFiles(files: FileList | File[]) {
   const fileArray = Array.from(files);
   if (!fileArray.length) return;
@@ -908,7 +919,7 @@ document.addEventListener('click', (event) => {
     renderGalleryPhotos();
     renderGallerySelection();
   }
-  if (target.closest('[data-clear]')) { selected.clear(); renderEntries(); renderSelection(); }
+  if (target.closest('[data-clear]')) { selected.clear(); updateFileSelectionVisuals(); renderSelection(); }
   if (target.closest('[data-close-preview]')) closePreview();
   if (target.closest('[data-root]')) void navigate({ view: 'files', path: '/' });
   if (target.closest('#sort-trigger')) {
@@ -1007,8 +1018,8 @@ document.addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
   if (target.matches('[data-select]')) {
     target.checked ? selected.add(target.dataset.select!) : selected.delete(target.dataset.select!);
+    updateFileSelectionVisuals();
     renderSelection();
-    renderEntries();
   }
   if (target.matches('[data-gallery-select]')) {
     const id = Number(target.dataset.gallerySelect);
@@ -1020,7 +1031,7 @@ document.addEventListener('change', (event) => {
 
 document.querySelector<HTMLInputElement>('#select-all')!.addEventListener('change', (event) => {
   selected = (event.target as HTMLInputElement).checked ? new Set(entries.map((entry) => entry.path)) : new Set();
-  renderEntries();
+  updateFileSelectionVisuals();
   renderSelection();
 });
 
