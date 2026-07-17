@@ -44,6 +44,7 @@ class HttpServerService {
     final router = Router();
     router.get('/api/status', _status);
     router.get('/api/files', _listFiles);
+    router.post('/api/directories', _createDirectory);
     router.post('/api/upload', _uploadFiles);
     router.get('/api/download', _downloadFile);
     router.post('/api/download/batch', _batchDownload);
@@ -122,6 +123,18 @@ class HttpServerService {
       );
     }
     return _json(result);
+  }
+
+  Future<Response> _createDirectory(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final path = body['path'] as String? ?? '/';
+    final name = body['name'] as String? ?? '';
+    final createdPath = await _files.createDirectory(
+      parentPath: path,
+      name: name,
+    );
+    return _json(<String, dynamic>{'path': createdPath}, status: 201);
   }
 
   Future<Response> _uploadFiles(Request request) async {

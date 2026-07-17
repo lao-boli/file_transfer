@@ -63,6 +63,7 @@ app.innerHTML = `
           <div id="breadcrumbs" class="breadcrumbs"></div>
           <div class="toolbar-actions">
             <label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索当前目录" /></label>
+            <button class="button secondary" data-new-folder><span class="button-plus">＋</span><span>新建文件夹</span></button>
             <button class="button primary" data-upload>${icon('upload')}<span>上传文件</span></button>
             <input id="upload-input" type="file" multiple hidden />
           </div>
@@ -92,6 +93,7 @@ app.innerHTML = `
       </section>
     </main>
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
+    <div id="folder-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-folder-dialog aria-label="关闭"></button><form id="folder-form" class="dialog-panel"><div class="dialog-icon">${icon('folder')}</div><div class="dialog-copy"><h2>新建文件夹</h2><p>文件夹将创建在当前目录 <strong id="folder-parent"></strong> 中。</p></div><label class="dialog-field"><span>文件夹名称</span><input id="folder-name" maxlength="120" autocomplete="off" placeholder="请输入名称" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-folder-dialog>取消</button><button class="button primary" id="create-folder-button" type="submit">创建</button></div></form></div>
     <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
     <div id="toast" class="toast"></div>
   </div>`;
@@ -306,6 +308,8 @@ document.addEventListener('click', (event) => {
     if (entry) showPreview(entry);
   }
   if (target.closest('[data-upload]')) uploadInput.click();
+  if (target.closest('[data-new-folder]')) openFolderDialog();
+  if (target.closest('[data-close-folder-dialog]')) closeFolderDialog();
   if (target.closest('[data-add-favorite]')) addFavorite();
   if (target.closest('[data-separate]')) downloadSelected('separate');
   if (target.closest('[data-zip]')) downloadSelected('zip');
@@ -472,6 +476,49 @@ function closePreview() {
   document.querySelector<HTMLDivElement>('#preview')!.hidden = true;
   document.querySelector<HTMLImageElement>('#preview-image')!.src = '';
 }
+
+function openFolderDialog() {
+  document.querySelector('#folder-parent')!.textContent = currentPath;
+  document.querySelector<HTMLDivElement>('#folder-dialog')!.hidden = false;
+  const input = document.querySelector<HTMLInputElement>('#folder-name')!;
+  input.value = '';
+  window.setTimeout(() => input.focus(), 30);
+}
+
+function closeFolderDialog() {
+  document.querySelector<HTMLDivElement>('#folder-dialog')!.hidden = true;
+}
+
+document.querySelector<HTMLFormElement>('#folder-form')!.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = document.querySelector<HTMLInputElement>('#folder-name')!;
+  const button = document.querySelector<HTMLButtonElement>('#create-folder-button')!;
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    showToast('请输入文件夹名称', true);
+    return;
+  }
+  button.disabled = true;
+  button.textContent = '创建中…';
+  try {
+    await api<{ path: string }>('/api/directories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: currentPath, name }),
+    });
+    closeFolderDialog();
+    showToast(`文件夹“${name}”已创建`);
+    await loadDirectory();
+  } catch (error) {
+    showToast(messageOf(error), true);
+    input.focus();
+    input.select();
+  } finally {
+    button.disabled = false;
+    button.textContent = '创建';
+  }
+});
 
 function showToast(message: string, error = false) {
   const toast = document.querySelector<HTMLDivElement>('#toast')!;

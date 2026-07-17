@@ -164,6 +164,32 @@ class FileSystemService {
     };
   }
 
+  Future<String> createDirectory({
+    required String parentPath,
+    required String name,
+  }) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty ||
+        normalizedName == '.' ||
+        normalizedName == '..' ||
+        normalizedName.contains('/') ||
+        normalizedName.contains('\\') ||
+        normalizedName.contains('\u0000')) {
+      throw const FormatException('文件夹名称无效');
+    }
+
+    final parent = Directory(resolve(parentPath));
+    if (!await parent.exists()) {
+      throw const FileSystemException('当前目录不存在');
+    }
+    final directory = Directory(p.join(parent.path, normalizedName));
+    if (await directory.exists() || await File(directory.path).exists()) {
+      throw const FileSystemException('同名文件或文件夹已存在');
+    }
+    await directory.create();
+    return toVirtualPath(directory.path);
+  }
+
   static bool _isImage(String name) {
     const extensions = <String>{
       '.jpg',

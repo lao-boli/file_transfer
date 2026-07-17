@@ -15,5 +15,16 @@ void main() {
     expect(
         service.normalizeVirtualPath('/Download/100%文件'), '/Download/100%文件');
     expect(service.toVirtualPath(root.path), '/');
+
+    final createdPath = await service.createDirectory(
+      parentPath: '/',
+      name: '新文件夹',
+    );
+    expect(createdPath, '/新文件夹');
+    expect(await Directory('${root.path}/新文件夹').exists(), isTrue);
+    await expectLater(
+      service.createDirectory(parentPath: '/', name: '无效/名称'),
+      throwsA(isA<FormatException>()),
+    );
   });
 }
