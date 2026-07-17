@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
@@ -60,13 +61,31 @@ class HttpServerService {
       return (request) async {
         try {
           return await innerHandler(request);
-        } on FileSystemException catch (error) {
-          return _json(<String, dynamic>{'error': error.message}, status: 400);
-        } on FormatException catch (error) {
+        } on FileSystemException catch (error, stackTrace) {
+          _logRequestError(request, error, stackTrace);
+          final denied = error.osError?.errorCode == 13 ||
+              error.message.contains('权限') ||
+              error.message.contains('读取');
+          return _json(
+            <String, dynamic>{'error': error.message},
+            status: denied ? 403 : 400,
+          );
+        } on IOException catch (error, stackTrace) {
+          _logRequestError(request, error, stackTrace);
+          return _json(<String, dynamic>{'error': error.toString()},
+              status: 403);
+        } on FormatException catch (error, stackTrace) {
+          _logRequestError(request, error, stackTrace);
           return _json(<String, dynamic>{'error': error.message}, status: 400);
         } catch (error, stackTrace) {
-          stderr.writeln('$error\n$stackTrace');
-          return _json(<String, dynamic>{'error': '服务器处理请求失败'}, status: 500);
+          _logRequestError(request, error, stackTrace);
+          return _json(
+            <String, dynamic>{
+              'error': '服务器处理请求失败',
+              'type': error.runtimeType.toString(),
+            },
+            status: 500,
+          );
         }
       };
     };
@@ -90,7 +109,17 @@ class HttpServerService {
       sort: query['sort'] ?? 'name',
       order: query['order'] ?? 'asc',
     );
-    await _settingsRepository.update(lastPath: result['path'] as String);
+    try {
+      await _settingsRepository.update(lastPath: result['path'] as String);
+    } catch (error, stackTrace) {
+      developer.log(
+        '保存最后访问路径失败，path=${result['path']}',
+        name: 'file_transfer.settings',
+        level: 1000,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     return _json(result);
   }
 
@@ -318,5 +347,21 @@ class HttpServerService {
     return address.startsWith('10.') ||
         address.startsWith('192.168.') ||
         RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(address);
+  }
+
+  void _logRequestError(
+    Request request,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    final osError = error is FileSystemException ? error.osError : null;
+    developer.log(
+      '${request.method} /${request.url} 处理失败'
+      '${osError == null ? '' : '，osError=${osError.message}，code=${osError.errorCode}'}',
+      name: 'file_transfer.http',
+      level: 1000,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }

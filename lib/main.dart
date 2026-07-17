@@ -32,15 +32,22 @@ class FileTransferApp extends HookConsumerWidget {
       title: '局域网文件站',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF76E6B5),
-          brightness: Brightness.dark,
-          surface: const Color(0xFF101716),
+          seedColor: const Color(0xFF178A61),
+          brightness: Brightness.light,
+          surface: const Color(0xFFFBFDFB),
         ),
-        scaffoldBackgroundColor: const Color(0xFF0B1110),
+        scaffoldBackgroundColor: const Color(0xFFF4F7F4),
         useMaterial3: true,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFFF4F7F4),
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+        ),
+        dividerTheme: const DividerThemeData(color: Color(0xFFDDE6E0)),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),
           filled: true,
+          fillColor: Colors.white,
         ),
       ),
       home: const HomePage(),
@@ -146,15 +153,19 @@ class _ServerPanel extends HookConsumerWidget {
           server.isRunning
               ? '电脑与手机连接同一局域网后，在浏览器打开以下地址。'
               : '启动服务后，这里会显示局域网访问地址。',
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: Colors.white60),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
         ),
         const SizedBox(height: 18),
         if (server.addresses.isEmpty)
-          const Text('尚无可用地址',
-              style: TextStyle(fontSize: 20, color: Colors.white38))
+          Text(
+            '尚无可用地址',
+            style: TextStyle(
+              fontSize: 20,
+              color: Theme.of(context).colorScheme.outline,
+            ),
+          )
         else
           ...server.addresses.map(
             (address) => Padding(
@@ -164,7 +175,7 @@ class _ServerPanel extends HookConsumerWidget {
                 style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF76E6B5)),
+                    color: Color(0xFF137650)),
               ),
             ),
           ),
@@ -225,10 +236,9 @@ class _SettingsPanel extends HookConsumerWidget {
         const SizedBox(height: 8),
         Text(
           '端口修改后需要重启服务。默认路径使用网页中的虚拟路径，例如 /Download。',
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: Colors.white60),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
         ),
         const SizedBox(height: 18),
         SegmentedButton<bool>(

@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -14,7 +15,7 @@ class FileSystemService {
   }
 
   String normalizeVirtualPath(String? value) {
-    final raw = Uri.decodeComponent(value ?? '/').replaceAll('\\', '/');
+    final raw = (value ?? '/').replaceAll('\\', '/');
     final normalized = p.posix.normalize('/$raw');
     return normalized == '.' ? '/' : normalized;
   }
@@ -52,18 +53,85 @@ class FileSystemService {
 
     final query = search.trim().toLowerCase();
     final entries = <Map<String, dynamic>>[];
-    await for (final entity in directory.list(followLinks: false)) {
-      final stat = await entity.stat();
-      final name = p.basename(entity.path);
-      if (query.isNotEmpty && !name.toLowerCase().contains(query)) continue;
-      entries.add(<String, dynamic>{
-        'name': name,
-        'path': toVirtualPath(entity.path),
-        'isDirectory': stat.type == FileSystemEntityType.directory,
-        'size': stat.type == FileSystemEntityType.file ? stat.size : 0,
-        'modifiedAt': stat.modified.toIso8601String(),
-        'isImage': stat.type == FileSystemEntityType.file && _isImage(name),
-      });
+    var skippedEntries = 0;
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        try {
+          final stat = await entity.stat();
+          if (stat.type == FileSystemEntityType.notFound) {
+            skippedEntries++;
+            continue;
+          }
+          final name = p.basename(entity.path);
+          if (query.isNotEmpty && !name.toLowerCase().contains(query)) continue;
+          entries.add(<String, dynamic>{
+            'name': name,
+            'path': toVirtualPath(entity.path),
+            'isDirectory': stat.type == FileSystemEntityType.directory,
+            'size': stat.type == FileSystemEntityType.file ? stat.size : 0,
+            'modifiedAt': stat.modified.toIso8601String(),
+            'isImage': stat.type == FileSystemEntityType.file && _isImage(name),
+          });
+        } on FileSystemException catch (error, stackTrace) {
+          _logFileError(
+            operation: '读取目录项',
+            path: entity.path,
+            error: error,
+            stackTrace: stackTrace,
+          );
+          skippedEntries++;
+        } on IOException catch (error, stackTrace) {
+          _logFileError(
+            operation: '读取目录项',
+            path: entity.path,
+            error: error,
+            stackTrace: stackTrace,
+          );
+          skippedEntries++;
+        } catch (error, stackTrace) {
+          _logFileError(
+            operation: '解析目录项',
+            path: entity.path,
+            error: error,
+            stackTrace: stackTrace,
+          );
+          skippedEntries++;
+        }
+      }
+    } on FileSystemException catch (error, stackTrace) {
+      _logFileError(
+        operation: '枚举目录',
+        path: directory.path,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw FileSystemException(
+        '无法读取该目录，请确认已授予“所有文件访问权限”',
+        directory.path,
+        error.osError,
+      );
+    } on IOException catch (error, stackTrace) {
+      _logFileError(
+        operation: '枚举目录',
+        path: directory.path,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw FileSystemException(
+        '无法读取该目录，请确认已授予“所有文件访问权限”',
+        directory.path,
+      );
+    } catch (error, stackTrace) {
+      _logFileError(
+        operation: '枚举目录',
+        path: directory.path,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw FileSystemException(
+        '目录内容解析失败，请查看应用日志中的原始错误',
+        directory.path,
+      );
     }
 
     int compare(Map<String, dynamic> left, Map<String, dynamic> right) {
@@ -92,6 +160,7 @@ class FileSystemService {
       'path': virtualPath,
       'parent': virtualPath == '/' ? null : p.posix.dirname(virtualPath),
       'entries': entries,
+      'skippedEntries': skippedEntries,
     };
   }
 
@@ -105,5 +174,20 @@ class FileSystemService {
       '.bmp'
     };
     return extensions.contains(p.extension(name).toLowerCase());
+  }
+
+  static void _logFileError({
+    required String operation,
+    required String path,
+    required Object error,
+    required StackTrace stackTrace,
+  }) {
+    developer.log(
+      '$operation失败，path=$path',
+      name: 'file_transfer.files',
+      level: 1000,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }

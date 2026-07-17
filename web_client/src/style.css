@@ -33,7 +33,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .side-section { flex: 1; min-height: 0; padding-top: 24px; overflow: auto; }
 .side-title { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 10px; color: #63716c; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .icon-button { display: inline-grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; text-decoration: none; transition: color .16s, background .16s, transform .16s; }
-.icon-button:hover { color: #fff; background: rgba(255,255,255,.06); transform: translateY(-1px); }
+.icon-button:hover { color: #175f46; background: #e9f2ed; transform: translateY(-1px); }
 .favorite { display: grid; grid-template-columns: minmax(0,1fr) 26px; align-items: center; border-radius: 8px; }
 .favorite:hover { background: rgba(25,80,55,.055); }
 .favorite > button:first-child { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 9px 10px; border: 0; color: #5d6d65; background: transparent; cursor: pointer; text-align: left; }
@@ -68,7 +68,25 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .list-meta h1 { margin: 0 0 6px; font-size: clamp(25px,3vw,35px); font-weight: 640; letter-spacing: -.035em; }
 .list-meta p { margin: 0; color: var(--muted); font-size: 13px; }
 .sort-controls { display: flex; align-items: center; gap: 4px; }
-.sort-controls select { height: 36px; padding: 0 30px 0 10px; border: 0; outline: 0; color: #9eaca7; background: transparent; cursor: pointer; }
+.sort-controls select {
+  appearance: none;
+  min-width: 126px;
+  height: 36px;
+  padding: 0 36px 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: 0;
+  color: #4f6057;
+  background-color: #f5f8f5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235c6c63' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  cursor: pointer;
+  transition: border-color .18s, background-color .18s, box-shadow .18s;
+}
+.sort-controls select:hover { border-color: #c6d4cc; background-color: #fff; }
+.sort-controls select:focus { border-color: rgba(29,155,108,.48); background-color: #fff; box-shadow: 0 0 0 3px rgba(29,155,108,.1); }
+.sort-controls select option { color: #24332c; background: #fff; }
 .control-divider { width: 1px; height: 20px; margin: 0 5px; background: var(--line); }
 .layout-switch { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #f4f7f4; }
 .layout-switch button { display: grid; width: 30px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 6px; color: #7a887f; background: transparent; cursor: pointer; font-size: 18px; line-height: 1; }

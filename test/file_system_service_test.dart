@@ -11,6 +11,9 @@ void main() {
 
     expect(service.resolve('/Download'), endsWith('Download'));
     expect(service.normalizeVirtualPath('/Pictures/../Download'), '/Download');
+    expect(service.normalizeVirtualPath('/Download/文件闪传'), '/Download/文件闪传');
+    expect(
+        service.normalizeVirtualPath('/Download/100%文件'), '/Download/100%文件');
     expect(service.toVirtualPath(root.path), '/');
   });
 }

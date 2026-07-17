@@ -17,7 +17,7 @@ type Settings = {
   favoritePaths: string[];
 };
 
-type FileResponse = { path: string; parent: string | null; entries: FileEntry[] };
+type FileResponse = { path: string; parent: string | null; entries: FileEntry[]; skippedEntries?: number };
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let currentPath = '/';
@@ -28,6 +28,7 @@ let search = '';
 let sort = 'name';
 let order = 'asc';
 let layout: 'list' | 'grid' = localStorage.getItem('file-layout') === 'grid' ? 'grid' : 'list';
+let skippedEntries = 0;
 let searchTimer = 0;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
@@ -128,6 +129,7 @@ async function loadDirectory(path = currentPath) {
     const data = await api<FileResponse>(`/api/files?${params}`);
     currentPath = data.path;
     entries = data.entries;
+    skippedEntries = data.skippedEntries ?? 0;
     renderBreadcrumbs();
     renderEntries();
   } catch (error) { showToast(messageOf(error), true); }
@@ -136,7 +138,7 @@ async function loadDirectory(path = currentPath) {
 
 function renderEntries() {
   document.querySelector('#directory-title')!.textContent = currentPath === '/' ? '手机存储' : basename(currentPath);
-  document.querySelector('#entry-count')!.textContent = `${entries.length} 个项目 · 当前目录内搜索`;
+  document.querySelector('#entry-count')!.textContent = `${entries.length} 个项目 · 当前目录内搜索${skippedEntries ? ` · ${skippedEntries} 个不可读项目已隐藏` : ''}`;
   emptyState.hidden = entries.length !== 0;
   fileList.innerHTML = entries.map((entry) => `
     <tr><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
