@@ -1,0 +1,36 @@
+name: file_transfer
+description: "局域网文件传输与管理工具"
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  archive: ^3.6.1
+  cupertino_icons: ^1.0.8
+  flutter_hooks: ^0.20.5
+  hooks_riverpod: ^2.5.1
+  http_parser: ^4.0.2
+  isar: ^3.1.0+1
+  isar_flutter_libs: ^3.1.0+1
+  mime: ^1.0.6
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  permission_handler: ^11.3.1
+  shelf: ^1.4.2
+  shelf_router: ^1.1.4
+
+dev_dependencies:
+  build_runner: ^2.4.11
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+  isar_generator: ^3.1.0+1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/web/

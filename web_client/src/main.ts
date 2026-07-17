@@ -1,0 +1,382 @@
+import './style.css';
+
+type FileEntry = {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+  modifiedAt: string;
+  isImage: boolean;
+};
+
+type Settings = {
+  port: number;
+  restoreLastPath: boolean;
+  defaultPath: string;
+  lastPath: string;
+  favoritePaths: string[];
+};
+
+type FileResponse = { path: string; parent: string | null; entries: FileEntry[] };
+
+const app = document.querySelector<HTMLDivElement>('#app')!;
+let currentPath = '/';
+let entries: FileEntry[] = [];
+let favorites: string[] = [];
+let selected = new Set<string>();
+let search = '';
+let sort = 'name';
+let order = 'asc';
+let searchTimer = 0;
+
+const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+
+app.innerHTML = `
+  <svg class="svg-defs" aria-hidden="true">
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-11Z"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6v-17Z"/><path d="M14 3.5v4h4"/></symbol>
+    <symbol id="image" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m5 17 4.5-4.5 3 3 2-2 4.5 4.5"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4.5h16V15"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v12m0 0 4.5-4.5M12 16l-4.5-4.5M4 19.5h16"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M20 12a8 8 0 0 0-.1-1.2l2-1.5-2-3.4-2.5 1a8 8 0 0 0-2-1.2L15 3h-4l-.4 2.7a8 8 0 0 0-2 1.2l-2.5-1-2 3.4 2 1.5A8 8 0 0 0 6 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.5-1a8 8 0 0 0 2 1.2L11 21h4l.4-2.7a8 8 0 0 0 2-1.2l2.5 1 2-3.4-2-1.5A8 8 0 0 0 20 12Z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <div class="shell">
+    <aside class="sidebar">
+      <button class="brand" data-root><span class="brand-mark">${icon('folder')}</span><span><strong>文件站</strong><small>LOCAL TRANSFER</small></span></button>
+      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button></nav>
+      <section class="side-section">
+        <div class="side-title"><span>常用目录</span><button class="icon-button" title="收藏当前目录" data-add-favorite>${icon('star')}</button></div>
+        <div id="favorites"></div>
+      </section>
+      <footer><button class="nav-item" data-view="settings">${icon('settings')}<span>系统配置</span></button><div class="online"><i></i>局域网服务在线</div></footer>
+    </aside>
+    <main class="workspace">
+      <section id="files-view" class="files-view">
+        <header class="toolbar">
+          <div id="breadcrumbs" class="breadcrumbs"></div>
+          <div class="toolbar-actions">
+            <label class="search"><span>⌕</span><input id="search" type="search" placeholder="搜索当前目录" /></label>
+            <button class="button primary" data-upload>${icon('upload')}<span>上传文件</span></button>
+            <input id="upload-input" type="file" multiple hidden />
+          </div>
+        </header>
+        <div class="list-meta">
+          <div><h1 id="directory-title">手机存储</h1><p id="entry-count">正在读取目录…</p></div>
+          <div class="sort-controls"><select id="sort"><option value="name">按名称</option><option value="modified">按修改时间</option><option value="size">按大小</option></select><button class="icon-button" id="order">↑</button></div>
+        </div>
+        <div class="table-wrap" id="drop-zone">
+          <table><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" /></th><th>名称</th><th>修改时间</th><th>大小</th><th></th></tr></thead><tbody id="file-list"></tbody></table>
+          <div id="empty-state" class="empty-state" hidden>${icon('folder')}<h2>这里还没有文件</h2><p>拖放文件到此处，或点击右上角上传。</p></div>
+          <div id="loading" class="loading"><i></i>正在读取目录</div>
+        </div>
+      </section>
+      <section id="settings-view" class="settings-view" hidden>
+        <header><p>系统配置</p><h1>选择每次连接时<br />从哪里继续。</h1></header>
+        <form id="settings-form">
+          <fieldset><legend>默认打开位置</legend>
+            <label class="choice"><input type="radio" name="start-mode" value="last" /><span><strong>上次停留页面</strong><small>继续浏览上一次打开的目录</small></span></label>
+            <label class="choice"><input type="radio" name="start-mode" value="default" /><span><strong>指定默认页面</strong><small>每次从固定目录开始</small></span></label>
+          </fieldset>
+          <label class="field"><span>默认目录</span><input id="default-path" placeholder="/Download" /></label>
+          <p class="note">服务端口请在手机 App 中修改，重启服务后生效。</p>
+          <button class="button primary save-button" type="submit">保存配置</button>
+        </form>
+      </section>
+    </main>
+    <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
+    <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
+    <div id="toast" class="toast"></div>
+  </div>`;
+
+const fileList = document.querySelector<HTMLTableSectionElement>('#file-list')!;
+const loading = document.querySelector<HTMLDivElement>('#loading')!;
+const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!;
+const uploadInput = document.querySelector<HTMLInputElement>('#upload-input')!;
+
+async function api<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({ error: '请求失败' }));
+    throw new Error(payload.error || '请求失败');
+  }
+  return response.json() as Promise<T>;
+}
+
+async function initialize() {
+  try {
+    const [status, settings] = await Promise.all([api<{ startPath: string }>('/api/status'), api<Settings>('/api/settings')]);
+    favorites = settings.favoritePaths;
+    renderFavorites();
+    fillSettings(settings);
+    await loadDirectory(status.startPath);
+  } catch (error) { showToast(messageOf(error), true); }
+}
+
+async function loadDirectory(path = currentPath) {
+  loading.hidden = false;
+  emptyState.hidden = true;
+  fileList.innerHTML = '';
+  selected.clear();
+  renderSelection();
+  try {
+    const params = new URLSearchParams({ path, search, sort, order });
+    const data = await api<FileResponse>(`/api/files?${params}`);
+    currentPath = data.path;
+    entries = data.entries;
+    renderBreadcrumbs();
+    renderEntries();
+  } catch (error) { showToast(messageOf(error), true); }
+  finally { loading.hidden = true; }
+}
+
+function renderEntries() {
+  document.querySelector('#directory-title')!.textContent = currentPath === '/' ? '手机存储' : basename(currentPath);
+  document.querySelector('#entry-count')!.textContent = `${entries.length} 个项目 · 当前目录内搜索`;
+  emptyState.hidden = entries.length !== 0;
+  fileList.innerHTML = entries.map((entry) => `
+    <tr><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
+    <td><button class="file-name" data-open="${escapeHtml(entry.path)}"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
+    <td class="muted">${formatDate(entry.modifiedAt)}</td><td class="muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</td>
+    <td class="row-actions">${entry.isImage ? `<button class="icon-button" data-preview="${escapeHtml(entry.path)}">◉</button>` : ''}${!entry.isDirectory ? `<a class="icon-button" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
+  const all = document.querySelector<HTMLInputElement>('#select-all')!;
+  all.checked = entries.length > 0 && selected.size === entries.length;
+  all.indeterminate = selected.size > 0 && selected.size < entries.length;
+}
+
+function renderBreadcrumbs() {
+  const segments = currentPath.split('/').filter(Boolean);
+  const items = ['<button data-path="/">手机存储</button>'];
+  let path = '';
+  for (const segment of segments) {
+    path += `/${segment}`;
+    items.push(`<span>›</span><button data-path="${escapeHtml(path)}">${escapeHtml(segment)}</button>`);
+  }
+  document.querySelector('#breadcrumbs')!.innerHTML = items.join('');
+}
+
+function renderFavorites() {
+  document.querySelector('#favorites')!.innerHTML = favorites.length
+    ? favorites.map((path) => `<div class="favorite"><button data-favorite="${escapeHtml(path)}">${icon('folder')}<span>${escapeHtml(basename(path) || '手机存储')}</span></button><button data-remove="${escapeHtml(path)}">×</button></div>`).join('')
+    : '<p class="no-favorites">在文件浏览器中收藏常用目录</p>';
+}
+
+function renderSelection() {
+  document.querySelector<HTMLDivElement>('#selection-bar')!.hidden = selected.size === 0;
+  document.querySelector('#selected-count')!.textContent = String(selected.size);
+}
+
+async function uploadFiles(files: FileList | File[]) {
+  if (!files.length) return;
+  const form = new FormData();
+  Array.from(files).forEach((file) => form.append('files', file, file.name));
+  showToast(`正在上传 ${files.length} 个文件…`);
+  try {
+    const result = await api<{ uploaded: string[] }>(`/api/upload?path=${encodeURIComponent(currentPath)}`, { method: 'POST', body: form });
+    showToast(`已上传 ${result.uploaded.length} 个文件`);
+    await loadDirectory();
+  } catch (error) { showToast(messageOf(error), true); }
+}
+
+async function downloadSelected(mode: 'separate' | 'zip') {
+  try {
+    if (mode === 'separate') {
+      const result = await api<{ downloads: string[] }>('/api/download/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: [...selected], mode }),
+      });
+      result.downloads.forEach((url, index) => setTimeout(() => triggerDownload(url), index * 450));
+      showToast(`已开始 ${result.downloads.length} 个下载任务`);
+      return;
+    }
+    showToast('正在创建 ZIP 压缩包…');
+    const response = await fetch('/api/download/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: [...selected], mode }),
+    });
+    if (!response.ok) throw new Error('压缩下载失败');
+    const url = URL.createObjectURL(await response.blob());
+    triggerDownload(url, `手机文件-${Date.now()}.zip`);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('ZIP 压缩包已开始下载');
+  } catch (error) { showToast(messageOf(error), true); }
+}
+
+function triggerDownload(url: string, name?: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  if (name) anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+async function addFavorite() {
+  try {
+    const result = await api<{ favoritePaths: string[] }>('/api/favorites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: currentPath }),
+    });
+    favorites = result.favoritePaths;
+    renderFavorites();
+    showToast('已添加到常用目录');
+  } catch (error) { showToast(messageOf(error), true); }
+}
+
+async function removeFavorite(path: string) {
+  try {
+    const result = await api<{ favoritePaths: string[] }>(`/api/favorites?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+    favorites = result.favoritePaths;
+    renderFavorites();
+  } catch (error) { showToast(messageOf(error), true); }
+}
+
+async function openSettings() {
+  fillSettings(await api<Settings>('/api/settings'));
+}
+
+function fillSettings(settings: Settings) {
+  const mode = settings.restoreLastPath ? 'last' : 'default';
+  document.querySelector<HTMLInputElement>(`input[name="start-mode"][value="${mode}"]`)!.checked = true;
+  document.querySelector<HTMLInputElement>('#default-path')!.value = settings.defaultPath;
+  toggleDefaultPath();
+}
+
+function toggleDefaultPath() {
+  const useLast = document.querySelector<HTMLInputElement>('input[name="start-mode"]:checked')?.value === 'last';
+  document.querySelector<HTMLInputElement>('#default-path')!.disabled = useLast;
+}
+
+function switchView(view: 'files' | 'settings') {
+  document.querySelector<HTMLElement>('#files-view')!.hidden = view !== 'files';
+  document.querySelector<HTMLElement>('#settings-view')!.hidden = view !== 'settings';
+  document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
+  if (view === 'settings') openSettings().catch((error) => showToast(messageOf(error), true));
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const viewButton = target.closest<HTMLElement>('[data-view]');
+  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'settings');
+  const pathButton = target.closest<HTMLElement>('[data-path]');
+  if (pathButton) loadDirectory(pathButton.dataset.path);
+  const favorite = target.closest<HTMLElement>('[data-favorite]');
+  if (favorite) { switchView('files'); loadDirectory(favorite.dataset.favorite); }
+  const remove = target.closest<HTMLElement>('[data-remove]');
+  if (remove) removeFavorite(remove.dataset.remove!);
+  const open = target.closest<HTMLElement>('[data-open]');
+  if (open) {
+    const entry = entries.find((item) => item.path === open.dataset.open);
+    if (entry?.isDirectory) loadDirectory(entry.path);
+    else if (entry?.isImage) showPreview(entry);
+  }
+  const preview = target.closest<HTMLElement>('[data-preview]');
+  if (preview) {
+    const entry = entries.find((item) => item.path === preview.dataset.preview);
+    if (entry) showPreview(entry);
+  }
+  if (target.closest('[data-upload]')) uploadInput.click();
+  if (target.closest('[data-add-favorite]')) addFavorite();
+  if (target.closest('[data-separate]')) downloadSelected('separate');
+  if (target.closest('[data-zip]')) downloadSelected('zip');
+  if (target.closest('[data-clear]')) { selected.clear(); renderEntries(); renderSelection(); }
+  if (target.closest('[data-close-preview]')) closePreview();
+  if (target.closest('[data-root]')) { switchView('files'); loadDirectory('/'); }
+});
+
+document.addEventListener('change', (event) => {
+  const target = event.target as HTMLInputElement;
+  if (target.matches('[data-select]')) {
+    target.checked ? selected.add(target.dataset.select!) : selected.delete(target.dataset.select!);
+    renderSelection();
+    renderEntries();
+  }
+});
+
+document.querySelector<HTMLInputElement>('#select-all')!.addEventListener('change', (event) => {
+  selected = (event.target as HTMLInputElement).checked ? new Set(entries.map((entry) => entry.path)) : new Set();
+  renderEntries();
+  renderSelection();
+});
+
+document.querySelector<HTMLInputElement>('#search')!.addEventListener('input', (event) => {
+  search = (event.target as HTMLInputElement).value;
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => loadDirectory(), 250);
+});
+
+document.querySelector<HTMLSelectElement>('#sort')!.addEventListener('change', (event) => {
+  sort = (event.target as HTMLSelectElement).value;
+  loadDirectory();
+});
+
+document.querySelector('#order')!.addEventListener('click', () => {
+  order = order === 'asc' ? 'desc' : 'asc';
+  document.querySelector('#order')!.textContent = order === 'asc' ? '↑' : '↓';
+  loadDirectory();
+});
+
+uploadInput.addEventListener('change', () => {
+  if (uploadInput.files) uploadFiles(uploadInput.files);
+  uploadInput.value = '';
+});
+
+const dropZone = document.querySelector<HTMLDivElement>('#drop-zone')!;
+['dragenter', 'dragover'].forEach((name) => dropZone.addEventListener(name, (event) => {
+  event.preventDefault();
+  dropZone.classList.add('dragging');
+}));
+['dragleave', 'drop'].forEach((name) => dropZone.addEventListener(name, (event) => {
+  event.preventDefault();
+  dropZone.classList.remove('dragging');
+}));
+dropZone.addEventListener('drop', (event) => {
+  if (event.dataTransfer?.files) uploadFiles(event.dataTransfer.files);
+});
+
+document.querySelectorAll('input[name="start-mode"]').forEach((item) => item.addEventListener('change', toggleDefaultPath));
+document.querySelector<HTMLFormElement>('#settings-form')!.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const restoreLastPath = document.querySelector<HTMLInputElement>('input[name="start-mode"]:checked')?.value === 'last';
+  const defaultPath = document.querySelector<HTMLInputElement>('#default-path')!.value.trim() || '/';
+  try {
+    await api<Settings>('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restoreLastPath, defaultPath }),
+    });
+    showToast('配置已保存');
+  } catch (error) { showToast(messageOf(error), true); }
+});
+
+function showPreview(entry: FileEntry) {
+  document.querySelector('#preview-name')!.textContent = entry.name;
+  document.querySelector<HTMLImageElement>('#preview-image')!.src = `/api/preview?path=${encodeURIComponent(entry.path)}`;
+  document.querySelector<HTMLDivElement>('#preview')!.hidden = false;
+}
+
+function closePreview() {
+  document.querySelector<HTMLDivElement>('#preview')!.hidden = true;
+  document.querySelector<HTMLImageElement>('#preview-image')!.src = '';
+}
+
+function showToast(message: string, error = false) {
+  const toast = document.querySelector<HTMLDivElement>('#toast')!;
+  toast.textContent = message;
+  toast.classList.toggle('error', error);
+  toast.classList.add('visible');
+  window.setTimeout(() => toast.classList.remove('visible'), 2600);
+}
+
+function messageOf(error: unknown) { return error instanceof Error ? error.message : '操作失败'; }
+function basename(path: string) { return path.split('/').filter(Boolean).pop() ?? ''; }
+function extensionLabel(name: string) { const ext = name.split('.').pop(); return ext && ext !== name ? `${ext.toUpperCase()} 文件` : '文件'; }
+function formatBytes(bytes: number) { if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1); return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`; }
+function formatDate(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
+function escapeHtml(value: string) { return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]!)); }
+
+initialize();

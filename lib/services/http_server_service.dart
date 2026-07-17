@@ -1,0 +1,322 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
+import 'package:file_transfer/data/settings_repository.dart';
+import 'package:file_transfer/services/file_system_service.dart';
+import 'package:flutter/services.dart';
+import 'package:http_parser/http_parser.dart';
+import 'package:mime/mime.dart';
+import 'package:path/path.dart' as p;
+import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as shelf_io;
+import 'package:shelf_router/shelf_router.dart';
+
+class HttpServerService {
+  HttpServerService({
+    required SettingsRepository settingsRepository,
+    required FileSystemService fileSystemService,
+  })  : _settingsRepository = settingsRepository,
+        _files = fileSystemService;
+
+  final SettingsRepository _settingsRepository;
+  final FileSystemService _files;
+  HttpServer? _server;
+
+  Future<List<String>> start(int port) async {
+    if (_server != null) return _networkAddresses(port);
+    final handler = const Pipeline()
+        .addMiddleware(logRequests())
+        .addMiddleware(_errorMiddleware())
+        .addHandler(_router.call);
+    _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
+    return _networkAddresses(port);
+  }
+
+  Future<void> stop() async {
+    await _server?.close(force: true);
+    _server = null;
+  }
+
+  Router get _router {
+    final router = Router();
+    router.get('/api/status', _status);
+    router.get('/api/files', _listFiles);
+    router.post('/api/upload', _uploadFiles);
+    router.get('/api/download', _downloadFile);
+    router.post('/api/download/batch', _batchDownload);
+    router.get('/api/preview', _previewFile);
+    router.get('/api/settings', _getSettings);
+    router.put('/api/settings', _updateSettings);
+    router.post('/api/favorites', _addFavorite);
+    router.delete('/api/favorites', _removeFavorite);
+    router.get('/<ignored|.*>', _staticAsset);
+    return router;
+  }
+
+  Middleware _errorMiddleware() {
+    return (innerHandler) {
+      return (request) async {
+        try {
+          return await innerHandler(request);
+        } on FileSystemException catch (error) {
+          return _json(<String, dynamic>{'error': error.message}, status: 400);
+        } on FormatException catch (error) {
+          return _json(<String, dynamic>{'error': error.message}, status: 400);
+        } catch (error, stackTrace) {
+          stderr.writeln('$error\n$stackTrace');
+          return _json(<String, dynamic>{'error': '服务器处理请求失败'}, status: 500);
+        }
+      };
+    };
+  }
+
+  Future<Response> _status(Request request) async {
+    final settings = await _settingsRepository.load();
+    return _json(<String, dynamic>{
+      'name': '局域网文件站',
+      'root': '/',
+      'startPath':
+          settings.restoreLastPath ? settings.lastPath : settings.defaultPath,
+    });
+  }
+
+  Future<Response> _listFiles(Request request) async {
+    final query = request.url.queryParameters;
+    final result = await _files.listDirectory(
+      path: query['path'] ?? '/',
+      search: query['search'] ?? '',
+      sort: query['sort'] ?? 'name',
+      order: query['order'] ?? 'asc',
+    );
+    await _settingsRepository.update(lastPath: result['path'] as String);
+    return _json(result);
+  }
+
+  Future<Response> _uploadFiles(Request request) async {
+    final destinationPath = request.url.queryParameters['path'] ?? '/';
+    final destination = Directory(_files.resolve(destinationPath));
+    if (!await destination.exists()) {
+      throw const FileSystemException('上传目录不存在');
+    }
+
+    final contentType = request.headers[HttpHeaders.contentTypeHeader];
+    if (contentType == null) throw const FormatException('缺少上传内容类型');
+    final mediaType = MediaType.parse(contentType);
+    final boundary = mediaType.parameters['boundary'];
+    if (mediaType.mimeType != 'multipart/form-data' || boundary == null) {
+      throw const FormatException('仅支持 multipart/form-data 上传');
+    }
+
+    final parts = MimeMultipartTransformer(boundary).bind(request.read());
+    final uploaded = <String>[];
+    await for (final part in parts) {
+      final disposition = part.headers['content-disposition'];
+      if (disposition == null) continue;
+      final filename = _multipartFilename(disposition);
+      if (filename == null || filename.isEmpty) continue;
+      final safeName = p.basename(filename.replaceAll('\\', '/'));
+      if (safeName.isEmpty || safeName == '.' || safeName == '..') continue;
+      final file = File(p.join(destination.path, safeName));
+      await part.pipe(file.openWrite());
+      uploaded.add(safeName);
+    }
+    return _json(<String, dynamic>{'uploaded': uploaded});
+  }
+
+  Future<Response> _downloadFile(Request request) async {
+    final virtualPath = request.url.queryParameters['path'];
+    if (virtualPath == null) throw const FormatException('缺少文件路径');
+    final file = File(_files.resolve(virtualPath));
+    if (!await file.exists()) throw const FileSystemException('文件不存在');
+    return _fileResponse(file, inline: false);
+  }
+
+  Future<Response> _previewFile(Request request) async {
+    final virtualPath = request.url.queryParameters['path'];
+    if (virtualPath == null) throw const FormatException('缺少文件路径');
+    final file = File(_files.resolve(virtualPath));
+    if (!await file.exists()) throw const FileSystemException('文件不存在');
+    final type = lookupMimeType(file.path) ?? '';
+    if (!type.startsWith('image/')) throw const FormatException('该文件不支持预览');
+    return _fileResponse(file, inline: true);
+  }
+
+  Future<Response> _batchDownload(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final paths = (body['paths'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<String>()
+        .map(_files.normalizeVirtualPath)
+        .toList();
+    if (paths.isEmpty) throw const FormatException('请至少选择一个文件');
+    final mode = body['mode'] as String? ?? 'separate';
+    if (mode == 'separate') {
+      return _json(<String, dynamic>{
+        'downloads': paths
+            .map((path) =>
+                '/api/download?path=${Uri.encodeQueryComponent(path)}')
+            .toList(),
+      });
+    }
+
+    final tempDirectory = await Directory.systemTemp.createTemp(
+      'file-transfer-',
+    );
+    final filename = 'files-${DateTime.now().millisecondsSinceEpoch}.zip';
+    final zipFile = File(p.join(tempDirectory.path, filename));
+    final encoder = ZipFileEncoder();
+    encoder.create(zipFile.path);
+    for (final virtualPath in paths) {
+      final entityType =
+          await FileSystemEntity.type(_files.resolve(virtualPath));
+      if (entityType == FileSystemEntityType.file) {
+        await encoder.addFile(
+          File(_files.resolve(virtualPath)),
+          p.posix.basename(virtualPath),
+        );
+      } else if (entityType == FileSystemEntityType.directory) {
+        await encoder.addDirectory(
+          Directory(_files.resolve(virtualPath)),
+          includeDirName: true,
+          followLinks: false,
+        );
+      }
+    }
+    await encoder.close();
+    final length = await zipFile.length();
+    Timer(const Duration(minutes: 10), () async {
+      if (await tempDirectory.exists()) {
+        await tempDirectory.delete(recursive: true);
+      }
+    });
+    return Response.ok(
+      zipFile.openRead(),
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader: 'application/zip',
+        'content-disposition': 'attachment; filename="$filename"',
+        HttpHeaders.contentLengthHeader: length.toString(),
+      },
+    );
+  }
+
+  Future<Response> _getSettings(Request request) async {
+    final settings = await _settingsRepository.load();
+    return _json(_settingsJson(settings));
+  }
+
+  Future<Response> _updateSettings(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final port = body['port'] as int?;
+    if (port != null && (port < 1024 || port > 65535)) {
+      throw const FormatException('端口必须在 1024 到 65535 之间');
+    }
+    final settings = await _settingsRepository.update(
+      port: port,
+      restoreLastPath: body['restoreLastPath'] as bool?,
+      defaultPath: body['defaultPath'] as String?,
+    );
+    return _json(_settingsJson(settings));
+  }
+
+  Future<Response> _addFavorite(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final path = _files.normalizeVirtualPath(body['path'] as String?);
+    final settings = await _settingsRepository.load();
+    final favorites = <String>{...settings.favoritePaths, path}.toList();
+    favorites.sort();
+    final updated = await _settingsRepository.update(favoritePaths: favorites);
+    return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
+  }
+
+  Future<Response> _removeFavorite(Request request) async {
+    final path =
+        _files.normalizeVirtualPath(request.url.queryParameters['path']);
+    final settings = await _settingsRepository.load();
+    final favorites =
+        settings.favoritePaths.where((item) => item != path).toList();
+    final updated = await _settingsRepository.update(favoritePaths: favorites);
+    return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
+  }
+
+  Future<Response> _staticAsset(Request request, String ignored) async {
+    var path = request.url.path;
+    if (path.isEmpty || path == '/') path = 'index.html';
+    if (!<String>{'index.html', 'app.css', 'app.js'}.contains(path)) {
+      path = 'index.html';
+    }
+    try {
+      final data = await rootBundle.load('assets/web/$path');
+      final bytes =
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      return Response.ok(bytes, headers: <String, String>{
+        HttpHeaders.contentTypeHeader:
+            lookupMimeType(path) ?? 'application/octet-stream',
+        HttpHeaders.cacheControlHeader:
+            path == 'index.html' ? 'no-cache' : 'public, max-age=86400',
+      });
+    } catch (_) {
+      return Response.notFound('Not found');
+    }
+  }
+
+  Response _fileResponse(File file, {required bool inline}) {
+    final name = p.basename(file.path);
+    final encodedName = Uri.encodeComponent(name);
+    return Response.ok(
+      file.openRead(),
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader:
+            lookupMimeType(file.path) ?? 'application/octet-stream',
+        HttpHeaders.contentLengthHeader: file.lengthSync().toString(),
+        'content-disposition':
+            '${inline ? 'inline' : 'attachment'}; filename*=UTF-8\'\'$encodedName',
+      },
+    );
+  }
+
+  String? _multipartFilename(String disposition) {
+    final match = RegExp(r'filename="([^"]*)"').firstMatch(disposition);
+    return match?.group(1);
+  }
+
+  Map<String, dynamic> _settingsJson(dynamic settings) => <String, dynamic>{
+        'port': settings.port,
+        'restoreLastPath': settings.restoreLastPath,
+        'defaultPath': settings.defaultPath,
+        'lastPath': settings.lastPath,
+        'favoritePaths': settings.favoritePaths,
+      };
+
+  Response _json(Object body, {int status = 200}) {
+    return Response(
+      status,
+      body: jsonEncode(body),
+      headers: const <String, String>{
+        HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8'
+      },
+    );
+  }
+
+  Future<List<String>> _networkAddresses(int port) async {
+    final addresses = <String>[];
+    for (final interface
+        in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+      for (final address in interface.addresses) {
+        if (!address.isLoopback && _isPrivateAddress(address.address)) {
+          addresses.add('http://${address.address}:$port');
+        }
+      }
+    }
+    return addresses.toSet().toList()..sort();
+  }
+
+  bool _isPrivateAddress(String address) {
+    return address.startsWith('10.') ||
+        address.startsWith('192.168.') ||
+        RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(address);
+  }
+}
