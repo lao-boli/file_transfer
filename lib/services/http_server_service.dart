@@ -329,9 +329,6 @@ class HttpServerService {
 
   Future<Response> _getAlbumPhotos(Request request) async {
     final albumId = request.url.queryParameters['albumId'];
-    if (albumId == null || albumId.isEmpty) {
-      throw const FormatException('缺少相册 ID');
-    }
     final photos = await _gallery.getPhotos(albumId);
     return _json(<String, dynamic>{'photos': photos});
   }

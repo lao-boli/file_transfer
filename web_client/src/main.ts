@@ -65,6 +65,7 @@ let galleryAlbums: GalleryAlbum[] = [];
 let galleryPhotos: GalleryPhoto[] = [];
 let galleryLoaded = false;
 let gallerySelected = new Set<number>();
+let galleryShowingAll = false;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -258,6 +259,7 @@ async function loadGalleryAlbums(force = false) {
 }
 
 function renderGalleryAlbums() {
+  galleryShowingAll = false;
   gallerySelected.clear();
   renderGallerySelection();
   document.querySelector('#gallery-title')!.textContent = '全部相册';
@@ -267,7 +269,14 @@ function renderGalleryAlbums() {
   galleryPhotoGrid.hidden = true;
   albumGrid.hidden = false;
   showGalleryEmpty(galleryAlbums.length === 0);
-  albumGrid.innerHTML = galleryAlbums.map((album) => `
+  const totalPhotos = galleryAlbums.reduce((total, album) => total + album.count, 0);
+  const allPhotosAlbum = galleryAlbums.length
+    ? `<button class="album-item all-photos" data-album-id="__all__" data-album-name="全部图片">
+        <span class="album-cover"><img loading="lazy" src="/api/gallery/thumbnail?id=${galleryAlbums[0].coverId}" alt="全部图片" /><i>${icon('image')}</i></span>
+        <span class="album-caption"><strong>全部图片</strong><small>${totalPhotos} 张照片 · 按日期查看</small></span>
+      </button>`
+    : '';
+  albumGrid.innerHTML = allPhotosAlbum + galleryAlbums.map((album) => `
     <button class="album-item" data-album-id="${escapeHtml(album.id)}" data-album-name="${escapeHtml(album.name)}">
       <span class="album-cover"><img loading="lazy" src="/api/gallery/thumbnail?id=${album.coverId}" alt="${escapeHtml(album.name)}" /></span>
       <span class="album-caption"><strong>${escapeHtml(album.name)}</strong><small>${album.count} 张照片</small></span>
@@ -277,7 +286,11 @@ function renderGalleryAlbums() {
 async function loadGalleryPhotos(albumId: string, albumName: string) {
   setGalleryLoading(true);
   try {
-    const result = await api<{ photos: GalleryPhoto[] }>(`/api/gallery/photos?albumId=${encodeURIComponent(albumId)}`);
+    galleryShowingAll = albumId === '__all__';
+    const endpoint = galleryShowingAll
+      ? '/api/gallery/photos'
+      : `/api/gallery/photos?albumId=${encodeURIComponent(albumId)}`;
+    const result = await api<{ photos: GalleryPhoto[] }>(endpoint);
     galleryPhotos = result.photos;
     gallerySelected.clear();
     renderGallerySelection();
@@ -297,14 +310,31 @@ async function loadGalleryPhotos(albumId: string, albumName: string) {
 }
 
 function renderGalleryPhotos() {
-  galleryPhotoGrid.innerHTML = galleryPhotos.map((photo) => `
+  const renderPhoto = (photo: GalleryPhoto) => `
     <article class="gallery-photo ${gallerySelected.has(photo.id) ? 'selected' : ''}">
       <label class="gallery-check"><input type="checkbox" data-gallery-select="${photo.id}" ${gallerySelected.has(photo.id) ? 'checked' : ''} /></label>
       <button data-gallery-photo="${photo.id}" data-gallery-name="${escapeHtml(photo.name)}">
         <img loading="lazy" src="/api/gallery/thumbnail?id=${photo.id}" alt="${escapeHtml(photo.name)}" />
         <span><strong>${escapeHtml(photo.name)}</strong><small>${photo.width} × ${photo.height} · ${formatBytes(photo.size)}</small></span>
       </button>
-    </article>`).join('');
+    </article>`;
+  galleryPhotoGrid.classList.toggle('grouped', galleryShowingAll);
+  if (galleryShowingAll) {
+    const groups = new Map<string, GalleryPhoto[]>();
+    galleryPhotos.forEach((photo) => {
+      const key = galleryDateKey(photo.modifiedAt);
+      const group = groups.get(key) ?? [];
+      group.push(photo);
+      groups.set(key, group);
+    });
+    galleryPhotoGrid.innerHTML = [...groups.entries()].map(([key, photos]) => `
+      <section class="gallery-day">
+        <header><div><h2>${formatGalleryDay(key)}</h2><span>${photos.length} 张</span></div><button data-select-gallery-day="${key}">选择当天</button></header>
+        <div class="gallery-day-grid">${photos.map(renderPhoto).join('')}</div>
+      </section>`).join('');
+  } else {
+    galleryPhotoGrid.innerHTML = galleryPhotos.map(renderPhoto).join('');
+  }
   const selectAll = document.querySelector<HTMLButtonElement>('#gallery-select-all')!;
   selectAll.textContent = galleryPhotos.length > 0 && gallerySelected.size === galleryPhotos.length ? '取消全选' : '全选照片';
 }
@@ -320,6 +350,16 @@ function setGalleryLoading(value: boolean) {
 
 function showGalleryEmpty(value: boolean) {
   document.querySelector<HTMLDivElement>('#gallery-empty')!.hidden = !value;
+}
+
+function toggleGalleryDay(dayKey: string) {
+  const dayIds = galleryPhotos
+    .filter((photo) => galleryDateKey(photo.modifiedAt) === dayKey)
+    .map((photo) => photo.id);
+  const allSelected = dayIds.every((id) => gallerySelected.has(id));
+  dayIds.forEach((id) => allSelected ? gallerySelected.delete(id) : gallerySelected.add(id));
+  renderGalleryPhotos();
+  renderGallerySelection();
 }
 
 function renderEntries() {
@@ -529,6 +569,8 @@ document.addEventListener('click', (event) => {
   if (album) loadGalleryPhotos(album.dataset.albumId!, album.dataset.albumName!);
   const galleryPhoto = target.closest<HTMLElement>('[data-gallery-photo]');
   if (galleryPhoto) showGalleryPreview(Number(galleryPhoto.dataset.galleryPhoto), galleryPhoto.dataset.galleryName!);
+  const galleryDay = target.closest<HTMLElement>('[data-select-gallery-day]');
+  if (galleryDay) toggleGalleryDay(galleryDay.dataset.selectGalleryDay!);
   if (target.closest('[data-upload]')) uploadInput.click();
   if (target.closest('[data-new-folder]')) openFolderDialog();
   if (target.closest('[data-close-folder-dialog]')) closeFolderDialog();
@@ -825,6 +867,20 @@ function extensionLabel(name: string) { const ext = name.split('.').pop(); retur
 function formatBytes(bytes: number) { if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1); return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`; }
 function formatDate(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
 function formatMessageTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
+function galleryDateKey(value: number) {
+  if (!value) return 'unknown';
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+function formatGalleryDay(key: string) {
+  if (key === 'unknown') return '未知日期';
+  const date = new Date(`${key}T00:00:00`);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (key === galleryDateKey(today.getTime())) return '今天';
+  if (key === galleryDateKey(yesterday.getTime())) return '昨天';
+  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(date);
+}
 function escapeHtml(value: string) { return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]!)); }
 
 initialize();

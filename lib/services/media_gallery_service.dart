@@ -14,7 +14,7 @@ class MediaGalleryService {
         .toList();
   }
 
-  Future<List<Map<String, dynamic>>> getPhotos(String albumId) async {
+  Future<List<Map<String, dynamic>>> getPhotos([String? albumId]) async {
     if (!Platform.isAndroid) return <Map<String, dynamic>>[];
     final result = await _channel.invokeListMethod<dynamic>(
       'getPhotos',

@@ -72,7 +72,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getPhotos(albumId: String?): List<Map<String, Any?>> {
-        require(!albumId.isNullOrBlank()) { "缺少相册 ID" }
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
@@ -80,15 +79,22 @@ class MainActivity : FlutterActivity() {
             MediaStore.Images.Media.SIZE,
             MediaStore.Images.Media.WIDTH,
             MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATE_TAKEN,
             MediaStore.Images.Media.DATE_MODIFIED,
         )
         val photos = mutableListOf<Map<String, Any?>>()
+        val selection = if (albumId.isNullOrBlank()) {
+            null
+        } else {
+            "${MediaStore.Images.Media.BUCKET_ID} = ?"
+        }
+        val selectionArgs = if (albumId.isNullOrBlank()) null else arrayOf(albumId)
         contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             projection,
-            "${MediaStore.Images.Media.BUCKET_ID} = ?",
-            arrayOf(albumId),
-            "${MediaStore.Images.Media.DATE_MODIFIED} DESC",
+            selection,
+            selectionArgs,
+            "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_MODIFIED} DESC",
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
@@ -96,8 +102,15 @@ class MainActivity : FlutterActivity() {
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
             val widthColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
             val heightColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
+            val takenColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
             val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
             while (cursor.moveToNext()) {
+                val takenAt = cursor.getLong(takenColumn)
+                val displayDate = if (takenAt > 0) {
+                    takenAt
+                } else {
+                    cursor.getLong(modifiedColumn) * 1000
+                }
                 photos.add(
                     mapOf(
                         "id" to cursor.getLong(idColumn),
@@ -106,7 +119,7 @@ class MainActivity : FlutterActivity() {
                         "size" to cursor.getLong(sizeColumn),
                         "width" to cursor.getInt(widthColumn),
                         "height" to cursor.getInt(heightColumn),
-                        "modifiedAt" to cursor.getLong(modifiedColumn) * 1000,
+                        "modifiedAt" to displayDate,
                     ),
                 )
             }
