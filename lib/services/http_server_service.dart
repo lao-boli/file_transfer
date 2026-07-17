@@ -51,6 +51,7 @@ class HttpServerService {
     router.get('/api/settings', _getSettings);
     router.put('/api/settings', _updateSettings);
     router.post('/api/favorites', _addFavorite);
+    router.put('/api/favorites', _reorderFavorites);
     router.delete('/api/favorites', _removeFavorite);
     router.get('/<ignored|.*>', _staticAsset);
     return router;
@@ -256,7 +257,6 @@ class HttpServerService {
     final path = _files.normalizeVirtualPath(body['path'] as String?);
     final settings = await _settingsRepository.load();
     final favorites = <String>{...settings.favoritePaths, path}.toList();
-    favorites.sort();
     final updated = await _settingsRepository.update(favoritePaths: favorites);
     return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
   }
@@ -267,6 +267,20 @@ class HttpServerService {
     final settings = await _settingsRepository.load();
     final favorites =
         settings.favoritePaths.where((item) => item != path).toList();
+    final updated = await _settingsRepository.update(favoritePaths: favorites);
+    return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
+  }
+
+  Future<Response> _reorderFavorites(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final paths = body['favoritePaths'] as List<dynamic>?;
+    if (paths == null) throw const FormatException('缺少常用目录列表');
+    final favorites = paths
+        .whereType<String>()
+        .map(_files.normalizeVirtualPath)
+        .toSet()
+        .toList();
     final updated = await _settingsRepository.update(favoritePaths: favorites);
     return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
   }

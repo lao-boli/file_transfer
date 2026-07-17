@@ -30,6 +30,9 @@ let order = 'asc';
 let layout: 'list' | 'grid' = localStorage.getItem('file-layout') === 'grid' ? 'grid' : 'list';
 let skippedEntries = 0;
 let searchTimer = 0;
+let draggedFavorite: HTMLElement | null = null;
+let favoriteOrderChanged = false;
+let favoriteDragEndedAt = 0;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -181,7 +184,7 @@ function renderBreadcrumbs() {
 
 function renderFavorites() {
   document.querySelector('#favorites')!.innerHTML = favorites.length
-    ? favorites.map((path) => `<div class="favorite"><button data-favorite="${escapeHtml(path)}">${icon('folder')}<span>${escapeHtml(basename(path) || '手机存储')}</span></button><button data-remove="${escapeHtml(path)}">×</button></div>`).join('')
+    ? favorites.map((path) => `<div class="favorite" draggable="true" data-favorite-row="${escapeHtml(path)}"><span class="favorite-handle" title="拖拽排序"><i></i><i></i><i></i><i></i><i></i><i></i></span><button data-favorite="${escapeHtml(path)}">${icon('folder')}<span>${escapeHtml(basename(path) || '手机存储')}</span></button><button data-remove="${escapeHtml(path)}">×</button></div>`).join('')
     : '<p class="no-favorites">在文件浏览器中收藏常用目录</p>';
 }
 
@@ -288,7 +291,7 @@ document.addEventListener('click', (event) => {
   const pathButton = target.closest<HTMLElement>('[data-path]');
   if (pathButton) loadDirectory(pathButton.dataset.path);
   const favorite = target.closest<HTMLElement>('[data-favorite]');
-  if (favorite) { switchView('files'); loadDirectory(favorite.dataset.favorite); }
+  if (favorite && Date.now() - favoriteDragEndedAt > 250) { switchView('files'); loadDirectory(favorite.dataset.favorite); }
   const remove = target.closest<HTMLElement>('[data-remove]');
   if (remove) removeFavorite(remove.dataset.remove!);
   const open = target.closest<HTMLElement>('[data-open]');
@@ -318,6 +321,61 @@ document.addEventListener('click', (event) => {
   if (sortOption) setSort(sortOption.dataset.sortValue!);
   if (!target.closest('#sort-select')) closeSortMenu();
 });
+
+const favoritesElement = document.querySelector<HTMLDivElement>('#favorites')!;
+favoritesElement.addEventListener('dragstart', (event) => {
+  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-favorite-row]');
+  if (!row) return;
+  draggedFavorite = row;
+  favoriteOrderChanged = false;
+  row.classList.add('dragging');
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', row.dataset.favoriteRow ?? '');
+  }
+});
+
+favoritesElement.addEventListener('dragover', (event) => {
+  if (!draggedFavorite) return;
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-favorite-row]');
+  if (!target || target === draggedFavorite) return;
+  event.preventDefault();
+  const bounds = target.getBoundingClientRect();
+  const insertBefore = event.clientY < bounds.top + bounds.height / 2;
+  favoritesElement.insertBefore(draggedFavorite, insertBefore ? target : target.nextSibling);
+  favoriteOrderChanged = true;
+});
+
+favoritesElement.addEventListener('drop', (event) => event.preventDefault());
+favoritesElement.addEventListener('dragend', () => {
+  draggedFavorite?.classList.remove('dragging');
+  draggedFavorite = null;
+  favoriteDragEndedAt = Date.now();
+  if (favoriteOrderChanged) persistFavoriteOrder();
+  favoriteOrderChanged = false;
+});
+
+async function persistFavoriteOrder() {
+  const previous = [...favorites];
+  const orderedPaths = [...favoritesElement.querySelectorAll<HTMLElement>('[data-favorite-row]')]
+    .map((row) => row.dataset.favoriteRow!)
+    .filter(Boolean);
+  favorites = orderedPaths;
+  try {
+    const result = await api<{ favoritePaths: string[] }>('/api/favorites', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ favoritePaths: orderedPaths }),
+    });
+    favorites = result.favoritePaths;
+    renderFavorites();
+    showToast('常用目录顺序已保存');
+  } catch (error) {
+    favorites = previous;
+    renderFavorites();
+    showToast(messageOf(error), true);
+  }
+}
 
 document.addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;

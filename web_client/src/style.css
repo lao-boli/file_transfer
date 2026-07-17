@@ -34,9 +34,14 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .side-title { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 10px; color: #63716c; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .icon-button { display: inline-grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; text-decoration: none; transition: color .16s, background .16s, transform .16s; }
 .icon-button:hover { color: #175f46; background: #e9f2ed; transform: translateY(-1px); }
-.favorite { display: grid; grid-template-columns: minmax(0,1fr) 26px; align-items: center; border-radius: 8px; }
+.favorite { display: grid; grid-template-columns: 24px minmax(0,1fr) 26px; align-items: center; border-radius: 8px; transition: opacity .16s, background .16s, transform .16s; }
 .favorite:hover { background: rgba(25,80,55,.055); }
-.favorite > button:first-child { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 9px 10px; border: 0; color: #5d6d65; background: transparent; cursor: pointer; text-align: left; }
+.favorite.dragging { opacity: .42; background: #dfeee6; transform: scale(.985); }
+.favorite-handle { display: grid; grid-template-columns: repeat(2, 3px); grid-auto-rows: 3px; gap: 2px; justify-content: center; padding: 9px 4px; color: #9aa69f; cursor: grab; opacity: 0; transition: opacity .15s, color .15s; }
+.favorite:hover .favorite-handle { opacity: 1; }
+.favorite-handle:active { cursor: grabbing; }
+.favorite-handle i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.favorite > button[data-favorite] { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 9px 6px; border: 0; color: #5d6d65; background: transparent; cursor: pointer; text-align: left; }
 .favorite svg { width: 17px; color: #788a84; }
 .favorite span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .favorite > button:last-child { opacity: 0; border: 0; color: #71807b; background: none; cursor: pointer; }
