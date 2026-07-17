@@ -60,6 +60,7 @@ class HttpServerService {
     router.get('/api/download', _downloadFile);
     router.post('/api/download/batch', _batchDownload);
     router.get('/api/preview', _previewFile);
+    router.get('/api/thumbnail', _fileThumbnail);
     router.get('/api/settings', _getSettings);
     router.put('/api/settings', _updateSettings);
     router.get('/api/messages', _getMessages);
@@ -282,6 +283,23 @@ class HttpServerService {
     final type = lookupMimeType(file.path) ?? '';
     if (!type.startsWith('image/')) throw const FormatException('该文件不支持预览');
     return _fileResponse(file, inline: true);
+  }
+
+  Future<Response> _fileThumbnail(Request request) async {
+    final virtualPath = request.url.queryParameters['path'];
+    if (virtualPath == null) throw const FormatException('缺少文件路径');
+    final file = File(_files.resolve(virtualPath));
+    if (!await file.exists()) throw const FileSystemException('文件不存在');
+    final type = lookupMimeType(file.path) ?? '';
+    if (!type.startsWith('image/')) throw const FormatException('该文件不是图片');
+    final bytes = await _gallery.loadFileThumbnail(file.path);
+    return Response.ok(
+      bytes,
+      headers: const <String, String>{
+        HttpHeaders.contentTypeHeader: 'image/jpeg',
+        HttpHeaders.cacheControlHeader: 'public, max-age=3600',
+      },
+    );
   }
 
   Future<Response> _batchDownload(Request request) async {

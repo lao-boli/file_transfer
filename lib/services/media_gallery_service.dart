@@ -34,6 +34,18 @@ class MediaGalleryService {
     return bytes;
   }
 
+  Future<Uint8List> loadFileThumbnail(String path) async {
+    if (!Platform.isAndroid) {
+      throw const FileSystemException('当前平台不支持文件缩略图');
+    }
+    final bytes = await _channel.invokeMethod<Uint8List>(
+      'loadFileThumbnail',
+      <String, dynamic>{'path': path},
+    );
+    if (bytes == null) throw const FileSystemException('无法加载文件缩略图');
+    return bytes;
+  }
+
   Future<GalleryImage> loadImage(int id) async {
     final result = await _channel.invokeMapMethod<dynamic, dynamic>(
       'loadImage',

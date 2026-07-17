@@ -2,6 +2,8 @@ package org.ynbw.file_transfer
 
 import android.content.ContentUris
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
@@ -9,9 +11,12 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val channelName = "file_transfer/media_gallery"
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,6 +29,24 @@ class MainActivity : FlutterActivity() {
                         "loadThumbnail" -> result.success(
                             loadThumbnail(call.argument<Number>("id")?.toLong()),
                         )
+                        "loadFileThumbnail" -> {
+                            val path = call.argument<String>("path")
+                                ?: throw IllegalArgumentException("缺少文件路径")
+                            thumbnailExecutor.execute {
+                                try {
+                                    val bytes = loadFileThumbnail(path)
+                                    runOnUiThread { result.success(bytes) }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        result.error(
+                                            "FILE_THUMBNAIL_ERROR",
+                                            error.message,
+                                            error.stackTraceToString(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         "loadImage" -> result.success(
                             loadImage(call.argument<Number>("id")?.toLong()),
                         )
@@ -33,6 +56,11 @@ class MainActivity : FlutterActivity() {
                     result.error("MEDIA_GALLERY_ERROR", error.message, error.stackTraceToString())
                 }
             }
+    }
+
+    override fun onDestroy() {
+        thumbnailExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun getAlbums(): List<Map<String, Any?>> {
@@ -143,6 +171,33 @@ class MainActivity : FlutterActivity() {
         }
         return ByteArrayOutputStream().use { output ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+            output.toByteArray()
+        }
+    }
+
+    private fun loadFileThumbnail(path: String): ByteArray {
+        val file = File(path)
+        require(file.isFile) { "图片文件不存在" }
+        val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ThumbnailUtils.createImageThumbnail(file, Size(480, 360), null)
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "无法解析图片" }
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > 960 || bounds.outHeight / sampleSize > 720) {
+                sampleSize *= 2
+            }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(path, options)
+                ?: throw IllegalStateException("无法生成图片缩略图")
+        }
+        return ByteArrayOutputStream().use { output ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 78, output)
+            bitmap.recycle()
             output.toByteArray()
         }
     }

@@ -438,7 +438,7 @@ function renderEntries() {
       <label class="grid-check"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></label>
       <button class="grid-preview" data-open="${escapeHtml(entry.path)}">
         ${entry.isImage
-          ? `<img loading="lazy" src="/api/preview?path=${encodeURIComponent(entry.path)}" alt="${escapeHtml(entry.name)}" />`
+          ? `<img loading="lazy" decoding="async" fetchpriority="low" src="/api/thumbnail?path=${encodeURIComponent(entry.path)}&v=${encodeURIComponent(entry.modifiedAt)}" alt="${escapeHtml(entry.name)}" />`
           : `<span class="grid-placeholder ${entry.isDirectory ? 'folder' : ''}">${icon(entry.isDirectory ? 'folder' : 'file')}<small>${entry.isDirectory ? '目录' : extensionLabel(entry.name).replace(' 文件', '')}</small></span>`}
       </button>
       <div class="grid-caption"><div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : `${formatBytes(entry.size)} · ${formatDate(entry.modifiedAt)}`}</small></div>${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}</div>
