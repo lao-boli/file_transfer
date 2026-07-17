@@ -66,7 +66,7 @@ app.innerHTML = `
         </header>
         <div class="list-meta">
           <div><h1 id="directory-title">手机存储</h1><p id="entry-count">正在读取目录…</p></div>
-          <div class="sort-controls"><select id="sort"><option value="name">按名称</option><option value="modified">按修改时间</option><option value="size">按大小</option></select><button class="icon-button" id="order" title="切换排序方向">↑</button><span class="control-divider"></span><div class="layout-switch"><button id="list-layout" title="列表布局">☷</button><button id="grid-layout" title="网格布局">⊞</button></div></div>
+          <div class="sort-controls"><div class="sort-select" id="sort-select"><button class="sort-trigger" id="sort-trigger" type="button"><span id="sort-label">按名称</span><span class="sort-arrow"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4" /></svg></span></button><div class="sort-menu" id="sort-menu" hidden><button class="active" data-sort-value="name"><span>按名称</span><small>A–Z</small></button><button data-sort-value="modified"><span>按修改时间</span><small>日期</small></button><button data-sort-value="size"><span>按大小</span><small>容量</small></button></div></div><button class="icon-button" id="order" title="切换排序方向">↑</button><span class="control-divider"></span><div class="layout-switch"><button id="list-layout" title="列表布局">☷</button><button id="grid-layout" title="网格布局">⊞</button></div></div>
         </div>
         <div class="table-wrap" id="drop-zone">
           <table id="file-table"><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" /></th><th>名称</th><th>修改时间</th><th>大小</th><th></th></tr></thead><tbody id="file-list"></tbody></table>
@@ -309,6 +309,14 @@ document.addEventListener('click', (event) => {
   if (target.closest('[data-clear]')) { selected.clear(); renderEntries(); renderSelection(); }
   if (target.closest('[data-close-preview]')) closePreview();
   if (target.closest('[data-root]')) { switchView('files'); loadDirectory('/'); }
+  if (target.closest('#sort-trigger')) {
+    const menu = document.querySelector<HTMLDivElement>('#sort-menu')!;
+    menu.hidden = !menu.hidden;
+    document.querySelector('#sort-select')!.classList.toggle('open', !menu.hidden);
+  }
+  const sortOption = target.closest<HTMLButtonElement>('[data-sort-value]');
+  if (sortOption) setSort(sortOption.dataset.sortValue!);
+  if (!target.closest('#sort-select')) closeSortMenu();
 });
 
 document.addEventListener('change', (event) => {
@@ -332,11 +340,6 @@ document.querySelector<HTMLInputElement>('#search')!.addEventListener('input', (
   searchTimer = window.setTimeout(() => loadDirectory(), 250);
 });
 
-document.querySelector<HTMLSelectElement>('#sort')!.addEventListener('change', (event) => {
-  sort = (event.target as HTMLSelectElement).value;
-  loadDirectory();
-});
-
 document.querySelector('#order')!.addEventListener('click', () => {
   order = order === 'asc' ? 'desc' : 'asc';
   document.querySelector('#order')!.textContent = order === 'asc' ? '↑' : '↓';
@@ -350,6 +353,22 @@ function setLayout(value: 'list' | 'grid') {
   layout = value;
   localStorage.setItem('file-layout', value);
   renderLayout();
+}
+
+function setSort(value: string) {
+  sort = value;
+  const labels: Record<string, string> = { name: '按名称', modified: '按修改时间', size: '按大小' };
+  document.querySelector('#sort-label')!.textContent = labels[value];
+  document.querySelectorAll<HTMLElement>('[data-sort-value]').forEach((option) => {
+    option.classList.toggle('active', option.dataset.sortValue === value);
+  });
+  closeSortMenu();
+  loadDirectory();
+}
+
+function closeSortMenu() {
+  document.querySelector<HTMLDivElement>('#sort-menu')!.hidden = true;
+  document.querySelector('#sort-select')!.classList.remove('open');
 }
 
 uploadInput.addEventListener('change', () => {

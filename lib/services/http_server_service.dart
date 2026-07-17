@@ -284,8 +284,7 @@ class HttpServerService {
       return Response.ok(bytes, headers: <String, String>{
         HttpHeaders.contentTypeHeader:
             lookupMimeType(path) ?? 'application/octet-stream',
-        HttpHeaders.cacheControlHeader:
-            path == 'index.html' ? 'no-cache' : 'public, max-age=86400',
+        HttpHeaders.cacheControlHeader: 'no-store, no-cache, must-revalidate',
       });
     } catch (_) {
       return Response.notFound('Not found');
