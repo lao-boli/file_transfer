@@ -27,6 +27,7 @@ let selected = new Set<string>();
 let search = '';
 let sort = 'name';
 let order = 'asc';
+let layout: 'list' | 'grid' = localStorage.getItem('file-layout') === 'grid' ? 'grid' : 'list';
 let searchTimer = 0;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
@@ -64,10 +65,11 @@ app.innerHTML = `
         </header>
         <div class="list-meta">
           <div><h1 id="directory-title">手机存储</h1><p id="entry-count">正在读取目录…</p></div>
-          <div class="sort-controls"><select id="sort"><option value="name">按名称</option><option value="modified">按修改时间</option><option value="size">按大小</option></select><button class="icon-button" id="order">↑</button></div>
+          <div class="sort-controls"><select id="sort"><option value="name">按名称</option><option value="modified">按修改时间</option><option value="size">按大小</option></select><button class="icon-button" id="order" title="切换排序方向">↑</button><span class="control-divider"></span><div class="layout-switch"><button id="list-layout" title="列表布局">☷</button><button id="grid-layout" title="网格布局">⊞</button></div></div>
         </div>
         <div class="table-wrap" id="drop-zone">
-          <table><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" /></th><th>名称</th><th>修改时间</th><th>大小</th><th></th></tr></thead><tbody id="file-list"></tbody></table>
+          <table id="file-table"><thead><tr><th class="check-cell"><input id="select-all" type="checkbox" /></th><th>名称</th><th>修改时间</th><th>大小</th><th></th></tr></thead><tbody id="file-list"></tbody></table>
+          <div id="file-grid" class="file-grid" hidden></div>
           <div id="empty-state" class="empty-state" hidden>${icon('folder')}<h2>这里还没有文件</h2><p>拖放文件到此处，或点击右上角上传。</p></div>
           <div id="loading" class="loading"><i></i>正在读取目录</div>
         </div>
@@ -91,6 +93,7 @@ app.innerHTML = `
   </div>`;
 
 const fileList = document.querySelector<HTMLTableSectionElement>('#file-list')!;
+const fileGrid = document.querySelector<HTMLDivElement>('#file-grid')!;
 const loading = document.querySelector<HTMLDivElement>('#loading')!;
 const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!;
 const uploadInput = document.querySelector<HTMLInputElement>('#upload-input')!;
@@ -140,9 +143,27 @@ function renderEntries() {
     <td><button class="file-name" data-open="${escapeHtml(entry.path)}"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
     <td class="muted">${formatDate(entry.modifiedAt)}</td><td class="muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</td>
     <td class="row-actions">${entry.isImage ? `<button class="icon-button" data-preview="${escapeHtml(entry.path)}">◉</button>` : ''}${!entry.isDirectory ? `<a class="icon-button" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
+  fileGrid.innerHTML = entries.map((entry) => `
+    <article class="grid-item ${selected.has(entry.path) ? 'selected' : ''}">
+      <label class="grid-check"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></label>
+      <button class="grid-preview" data-open="${escapeHtml(entry.path)}">
+        ${entry.isImage
+          ? `<img loading="lazy" src="/api/preview?path=${encodeURIComponent(entry.path)}" alt="${escapeHtml(entry.name)}" />`
+          : `<span class="grid-placeholder ${entry.isDirectory ? 'folder' : ''}">${icon(entry.isDirectory ? 'folder' : 'file')}<small>${entry.isDirectory ? '目录' : extensionLabel(entry.name).replace(' 文件', '')}</small></span>`}
+      </button>
+      <div class="grid-caption"><div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : `${formatBytes(entry.size)} · ${formatDate(entry.modifiedAt)}`}</small></div>${!entry.isDirectory ? `<a class="icon-button" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}</div>
+    </article>`).join('');
+  renderLayout();
   const all = document.querySelector<HTMLInputElement>('#select-all')!;
   all.checked = entries.length > 0 && selected.size === entries.length;
   all.indeterminate = selected.size > 0 && selected.size < entries.length;
+}
+
+function renderLayout() {
+  document.querySelector<HTMLTableElement>('#file-table')!.hidden = layout !== 'list';
+  fileGrid.hidden = layout !== 'grid';
+  document.querySelector('#list-layout')!.classList.toggle('active', layout === 'list');
+  document.querySelector('#grid-layout')!.classList.toggle('active', layout === 'grid');
 }
 
 function renderBreadcrumbs() {
@@ -319,6 +340,15 @@ document.querySelector('#order')!.addEventListener('click', () => {
   document.querySelector('#order')!.textContent = order === 'asc' ? '↑' : '↓';
   loadDirectory();
 });
+
+document.querySelector('#list-layout')!.addEventListener('click', () => setLayout('list'));
+document.querySelector('#grid-layout')!.addEventListener('click', () => setLayout('grid'));
+
+function setLayout(value: 'list' | 'grid') {
+  layout = value;
+  localStorage.setItem('file-layout', value);
+  renderLayout();
+}
 
 uploadInput.addEventListener('change', () => {
   if (uploadInput.files) uploadFiles(uploadInput.files);
