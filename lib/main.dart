@@ -78,6 +78,9 @@ class HomePage extends HookConsumerWidget {
     useEffect(() {
       Future<void>(() async {
         await refreshPermission();
+        if (Platform.isAndroid && await Permission.photos.isDenied) {
+          await Permission.photos.request();
+        }
         if (permissionGranted.value) {
           await ref.read(serverControllerProvider.notifier).start();
         }
@@ -109,6 +112,7 @@ class HomePage extends HookConsumerWidget {
               onRequestPermission: () async {
                 await Permission.manageExternalStorage.request();
                 await Permission.storage.request();
+                await Permission.photos.request();
                 await refreshPermission();
               },
             ),

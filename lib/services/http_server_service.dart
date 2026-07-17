@@ -8,6 +8,7 @@ import 'package:file_transfer/data/message_repository.dart';
 import 'package:file_transfer/data/settings_repository.dart';
 import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
+import 'package:file_transfer/services/media_gallery_service.dart';
 import 'package:flutter/services.dart';
 import 'package:http_parser/http_parser.dart';
 import 'package:mime/mime.dart';
@@ -21,13 +22,16 @@ class HttpServerService {
     required SettingsRepository settingsRepository,
     required MessageRepository messageRepository,
     required FileSystemService fileSystemService,
+    required MediaGalleryService mediaGalleryService,
   })  : _settingsRepository = settingsRepository,
         _messageRepository = messageRepository,
-        _files = fileSystemService;
+        _files = fileSystemService,
+        _gallery = mediaGalleryService;
 
   final SettingsRepository _settingsRepository;
   final MessageRepository _messageRepository;
   final FileSystemService _files;
+  final MediaGalleryService _gallery;
   HttpServer? _server;
 
   Future<List<String>> start(int port) async {
@@ -59,6 +63,12 @@ class HttpServerService {
     router.get('/api/messages', _getMessages);
     router.get('/api/messages/wait', _waitForMessages);
     router.post('/api/messages', _sendMessage);
+    router.get('/api/gallery/albums', _getAlbums);
+    router.get('/api/gallery/photos', _getAlbumPhotos);
+    router.get('/api/gallery/thumbnail', _getGalleryThumbnail);
+    router.get('/api/gallery/image', _getGalleryImage);
+    router.get('/api/gallery/download', _downloadGalleryImage);
+    router.post('/api/gallery/download/batch', _batchDownloadGalleryImages);
     router.post('/api/favorites', _addFavorite);
     router.put('/api/favorites', _reorderFavorites);
     router.delete('/api/favorites', _removeFavorite);
@@ -310,6 +320,109 @@ class HttpServerService {
       source: 'web',
     );
     return _json(_messageJson(message), status: 201);
+  }
+
+  Future<Response> _getAlbums(Request request) async {
+    final albums = await _gallery.getAlbums();
+    return _json(<String, dynamic>{'albums': albums});
+  }
+
+  Future<Response> _getAlbumPhotos(Request request) async {
+    final albumId = request.url.queryParameters['albumId'];
+    if (albumId == null || albumId.isEmpty) {
+      throw const FormatException('缺少相册 ID');
+    }
+    final photos = await _gallery.getPhotos(albumId);
+    return _json(<String, dynamic>{'photos': photos});
+  }
+
+  Future<Response> _getGalleryThumbnail(Request request) async {
+    final id = int.tryParse(request.url.queryParameters['id'] ?? '');
+    if (id == null) throw const FormatException('缺少图片 ID');
+    final bytes = await _gallery.loadThumbnail(id);
+    return Response.ok(
+      bytes,
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader: 'image/jpeg',
+        HttpHeaders.contentLengthHeader: bytes.length.toString(),
+        HttpHeaders.cacheControlHeader: 'public, max-age=3600',
+      },
+    );
+  }
+
+  Future<Response> _getGalleryImage(Request request) async {
+    final id = int.tryParse(request.url.queryParameters['id'] ?? '');
+    if (id == null) throw const FormatException('缺少图片 ID');
+    final image = await _gallery.loadImage(id);
+    return Response.ok(
+      image.bytes,
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader: image.mimeType,
+        HttpHeaders.contentLengthHeader: image.bytes.length.toString(),
+        'content-disposition':
+            'inline; filename*=UTF-8\'\'${Uri.encodeComponent(image.name)}',
+        HttpHeaders.cacheControlHeader: 'private, max-age=300',
+      },
+    );
+  }
+
+  Future<Response> _downloadGalleryImage(Request request) async {
+    final id = int.tryParse(request.url.queryParameters['id'] ?? '');
+    if (id == null) throw const FormatException('缺少图片 ID');
+    final image = await _gallery.loadImage(id);
+    return Response.ok(
+      image.bytes,
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader: image.mimeType,
+        HttpHeaders.contentLengthHeader: image.bytes.length.toString(),
+        'content-disposition':
+            'attachment; filename*=UTF-8\'\'${Uri.encodeComponent(image.name)}',
+      },
+    );
+  }
+
+  Future<Response> _batchDownloadGalleryImages(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final ids = (body['ids'] as List<dynamic>? ?? <dynamic>[])
+        .whereType<num>()
+        .map((id) => id.toInt())
+        .toSet()
+        .toList();
+    if (ids.isEmpty) throw const FormatException('请至少选择一张照片');
+    final mode = body['mode'] as String? ?? 'separate';
+    if (mode == 'separate') {
+      return _json(<String, dynamic>{
+        'downloads': ids.map((id) => '/api/gallery/download?id=$id').toList(),
+      });
+    }
+
+    final archive = Archive();
+    final usedNames = <String>{};
+    for (final id in ids) {
+      final image = await _gallery.loadImage(id);
+      var archiveName = image.name;
+      if (!usedNames.add(archiveName)) {
+        final extension = p.extension(archiveName);
+        archiveName =
+            '${p.basenameWithoutExtension(archiveName)}-$id$extension';
+        usedNames.add(archiveName);
+      }
+      archive.addFile(
+        ArchiveFile(archiveName, image.bytes.length, image.bytes),
+      );
+    }
+    final bytes = ZipEncoder().encode(archive);
+    if (bytes == null) throw const FileSystemException('相册压缩包创建失败');
+    final filename = 'gallery-${DateTime.now().millisecondsSinceEpoch}.zip';
+    return Response.ok(
+      bytes,
+      headers: <String, String>{
+        HttpHeaders.contentTypeHeader: 'application/zip',
+        HttpHeaders.contentLengthHeader: bytes.length.toString(),
+        'content-disposition': 'attachment; filename="$filename"',
+      },
+    );
   }
 
   Future<Response> _addFavorite(Request request) async {

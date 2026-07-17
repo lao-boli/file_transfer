@@ -26,6 +26,24 @@ type TextMessage = {
   createdAt: string;
 };
 
+type GalleryAlbum = {
+  id: string;
+  name: string;
+  coverId: number;
+  count: number;
+  modifiedAt: number;
+};
+
+type GalleryPhoto = {
+  id: number;
+  name: string;
+  mimeType: string;
+  size: number;
+  width: number;
+  height: number;
+  modifiedAt: number;
+};
+
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let currentPath = '/';
 let entries: FileEntry[] = [];
@@ -43,6 +61,10 @@ let favoriteDragEndedAt = 0;
 let messages: TextMessage[] = [];
 let lastMessageId = 0;
 let messageSyncRunning = false;
+let galleryAlbums: GalleryAlbum[] = [];
+let galleryPhotos: GalleryPhoto[] = [];
+let galleryLoaded = false;
+let gallerySelected = new Set<number>();
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -61,7 +83,7 @@ app.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
       <button class="brand" data-root><span class="brand-mark">${icon('folder')}</span><span><strong>文件站</strong><small>LOCAL TRANSFER</small></span></button>
-      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button></nav>
+      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="gallery">${icon('image')}<span>手机相册</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button></nav>
       <section class="side-section">
         <div class="side-title"><span>常用目录</span><button class="icon-button" title="收藏当前目录" data-add-favorite>${icon('star')}</button></div>
         <div id="favorites"></div>
@@ -90,6 +112,13 @@ app.innerHTML = `
           <div id="loading" class="loading"><i></i>正在读取目录</div>
         </div>
       </section>
+      <section id="gallery-view" class="gallery-view" hidden>
+        <header class="gallery-header"><div><button class="gallery-back" id="gallery-back" hidden>← 返回相册</button><p>手机相册</p><h1 id="gallery-title">全部相册</h1><span id="gallery-subtitle">通过 Android MediaStore 读取</span></div><div class="gallery-actions"><button class="button secondary" id="gallery-select-all" hidden>全选照片</button><button class="button secondary" id="refresh-gallery">刷新相册</button></div></header>
+        <div id="album-grid" class="album-grid"></div>
+        <div id="gallery-photo-grid" class="gallery-photo-grid" hidden></div>
+        <div id="gallery-loading" class="gallery-loading" hidden><i></i>正在读取手机相册</div>
+        <div id="gallery-empty" class="gallery-empty" hidden>${icon('image')}<h2>没有可显示的图片</h2><p>请确认 App 已获得照片访问权限。</p></div>
+      </section>
       <section id="messages-view" class="messages-view" hidden>
         <header class="message-header"><div><p>文本互传</p><h1>手机与网页之间<br />快速传递文本。</h1></div><span class="message-status" id="message-status"><i></i><span id="message-status-label">正在连接</span></span></header>
         <div id="message-list" class="message-list"><div class="message-empty">还没有文本消息</div></div>
@@ -109,6 +138,7 @@ app.innerHTML = `
       </section>
     </main>
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
+    <div id="gallery-selection-bar" class="selection-bar gallery-selection-bar" hidden><strong><span id="gallery-selected-count">0</span> 张照片已选择</strong><i></i><button class="button ghost" data-gallery-separate>${icon('download')}分次下载</button><button class="button primary" data-gallery-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-gallery-clear>${icon('close')}</button></div>
     <div id="folder-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-folder-dialog aria-label="关闭"></button><form id="folder-form" class="dialog-panel"><div class="dialog-icon">${icon('folder')}</div><div class="dialog-copy"><h2>新建文件夹</h2><p>文件夹将创建在当前目录 <strong id="folder-parent"></strong> 中。</p></div><label class="dialog-field"><span>文件夹名称</span><input id="folder-name" maxlength="120" autocomplete="off" placeholder="请输入名称" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-folder-dialog>取消</button><button class="button primary" id="create-folder-button" type="submit">创建</button></div></form></div>
     <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
     <div id="toast" class="toast"></div>
@@ -120,6 +150,8 @@ const loading = document.querySelector<HTMLDivElement>('#loading')!;
 const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!;
 const uploadInput = document.querySelector<HTMLInputElement>('#upload-input')!;
 const messageList = document.querySelector<HTMLDivElement>('#message-list')!;
+const albumGrid = document.querySelector<HTMLDivElement>('#album-grid')!;
+const galleryPhotoGrid = document.querySelector<HTMLDivElement>('#gallery-photo-grid')!;
 
 async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
@@ -207,6 +239,87 @@ function renderMessages() {
   if (nearBottom || messages.length <= 200) {
     requestAnimationFrame(() => { messageList.scrollTop = messageList.scrollHeight; });
   }
+}
+
+async function loadGalleryAlbums(force = false) {
+  if (galleryLoaded && !force) return;
+  setGalleryLoading(true);
+  try {
+    const result = await api<{ albums: GalleryAlbum[] }>('/api/gallery/albums');
+    galleryAlbums = result.albums;
+    galleryLoaded = true;
+    renderGalleryAlbums();
+  } catch (error) {
+    showToast(messageOf(error), true);
+    showGalleryEmpty(true);
+  } finally {
+    setGalleryLoading(false);
+  }
+}
+
+function renderGalleryAlbums() {
+  gallerySelected.clear();
+  renderGallerySelection();
+  document.querySelector('#gallery-title')!.textContent = '全部相册';
+  document.querySelector('#gallery-subtitle')!.textContent = `${galleryAlbums.length} 个相册`;
+  document.querySelector<HTMLButtonElement>('#gallery-back')!.hidden = true;
+  document.querySelector<HTMLButtonElement>('#gallery-select-all')!.hidden = true;
+  galleryPhotoGrid.hidden = true;
+  albumGrid.hidden = false;
+  showGalleryEmpty(galleryAlbums.length === 0);
+  albumGrid.innerHTML = galleryAlbums.map((album) => `
+    <button class="album-item" data-album-id="${escapeHtml(album.id)}" data-album-name="${escapeHtml(album.name)}">
+      <span class="album-cover"><img loading="lazy" src="/api/gallery/thumbnail?id=${album.coverId}" alt="${escapeHtml(album.name)}" /></span>
+      <span class="album-caption"><strong>${escapeHtml(album.name)}</strong><small>${album.count} 张照片</small></span>
+    </button>`).join('');
+}
+
+async function loadGalleryPhotos(albumId: string, albumName: string) {
+  setGalleryLoading(true);
+  try {
+    const result = await api<{ photos: GalleryPhoto[] }>(`/api/gallery/photos?albumId=${encodeURIComponent(albumId)}`);
+    galleryPhotos = result.photos;
+    gallerySelected.clear();
+    renderGallerySelection();
+    document.querySelector('#gallery-title')!.textContent = albumName;
+    document.querySelector('#gallery-subtitle')!.textContent = `${galleryPhotos.length} 张照片`;
+    document.querySelector<HTMLButtonElement>('#gallery-back')!.hidden = false;
+    document.querySelector<HTMLButtonElement>('#gallery-select-all')!.hidden = false;
+    albumGrid.hidden = true;
+    galleryPhotoGrid.hidden = false;
+    showGalleryEmpty(galleryPhotos.length === 0);
+    renderGalleryPhotos();
+  } catch (error) {
+    showToast(messageOf(error), true);
+  } finally {
+    setGalleryLoading(false);
+  }
+}
+
+function renderGalleryPhotos() {
+  galleryPhotoGrid.innerHTML = galleryPhotos.map((photo) => `
+    <article class="gallery-photo ${gallerySelected.has(photo.id) ? 'selected' : ''}">
+      <label class="gallery-check"><input type="checkbox" data-gallery-select="${photo.id}" ${gallerySelected.has(photo.id) ? 'checked' : ''} /></label>
+      <button data-gallery-photo="${photo.id}" data-gallery-name="${escapeHtml(photo.name)}">
+        <img loading="lazy" src="/api/gallery/thumbnail?id=${photo.id}" alt="${escapeHtml(photo.name)}" />
+        <span><strong>${escapeHtml(photo.name)}</strong><small>${photo.width} × ${photo.height} · ${formatBytes(photo.size)}</small></span>
+      </button>
+    </article>`).join('');
+  const selectAll = document.querySelector<HTMLButtonElement>('#gallery-select-all')!;
+  selectAll.textContent = galleryPhotos.length > 0 && gallerySelected.size === galleryPhotos.length ? '取消全选' : '全选照片';
+}
+
+function renderGallerySelection() {
+  document.querySelector<HTMLDivElement>('#gallery-selection-bar')!.hidden = gallerySelected.size === 0;
+  document.querySelector('#gallery-selected-count')!.textContent = String(gallerySelected.size);
+}
+
+function setGalleryLoading(value: boolean) {
+  document.querySelector<HTMLDivElement>('#gallery-loading')!.hidden = !value;
+}
+
+function showGalleryEmpty(value: boolean) {
+  document.querySelector<HTMLDivElement>('#gallery-empty')!.hidden = !value;
 }
 
 function renderEntries() {
@@ -301,6 +414,37 @@ async function downloadSelected(mode: 'separate' | 'zip') {
   } catch (error) { showToast(messageOf(error), true); }
 }
 
+async function downloadGallerySelected(mode: 'separate' | 'zip') {
+  try {
+    if (mode === 'separate') {
+      const result = await api<{ downloads: string[] }>('/api/gallery/download/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [...gallerySelected], mode }),
+      });
+      result.downloads.forEach((url, index) => setTimeout(() => triggerDownload(url), index * 450));
+      showToast(`已开始 ${result.downloads.length} 个照片下载任务`);
+      return;
+    }
+    showToast('正在打包选中的照片…');
+    const response = await fetch('/api/gallery/download/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [...gallerySelected], mode }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({ error: '相册压缩下载失败' }));
+      throw new Error(payload.error || '相册压缩下载失败');
+    }
+    const url = URL.createObjectURL(await response.blob());
+    triggerDownload(url, `手机相册-${Date.now()}.zip`);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('相册 ZIP 已开始下载');
+  } catch (error) {
+    showToast(messageOf(error), true);
+  }
+}
+
 function triggerDownload(url: string, name?: string) {
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -347,19 +491,23 @@ function toggleDefaultPath() {
   document.querySelector<HTMLInputElement>('#default-path')!.disabled = useLast;
 }
 
-function switchView(view: 'files' | 'messages' | 'settings') {
+function switchView(view: 'files' | 'gallery' | 'messages' | 'settings') {
   document.querySelector<HTMLElement>('#files-view')!.hidden = view !== 'files';
+  document.querySelector<HTMLElement>('#gallery-view')!.hidden = view !== 'gallery';
   document.querySelector<HTMLElement>('#messages-view')!.hidden = view !== 'messages';
   document.querySelector<HTMLElement>('#settings-view')!.hidden = view !== 'settings';
+  document.querySelector<HTMLDivElement>('#selection-bar')!.hidden = view !== 'files' || selected.size === 0;
+  document.querySelector<HTMLDivElement>('#gallery-selection-bar')!.hidden = view !== 'gallery' || gallerySelected.size === 0;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
   if (view === 'settings') openSettings().catch((error) => showToast(messageOf(error), true));
   if (view === 'messages') renderMessages();
+  if (view === 'gallery') loadGalleryAlbums();
 }
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const viewButton = target.closest<HTMLElement>('[data-view]');
-  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'messages' | 'settings');
+  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'gallery' | 'messages' | 'settings');
   const pathButton = target.closest<HTMLElement>('[data-path]');
   if (pathButton) loadDirectory(pathButton.dataset.path);
   const favorite = target.closest<HTMLElement>('[data-favorite]');
@@ -377,12 +525,23 @@ document.addEventListener('click', (event) => {
     const entry = entries.find((item) => item.path === preview.dataset.preview);
     if (entry) showPreview(entry);
   }
+  const album = target.closest<HTMLElement>('[data-album-id]');
+  if (album) loadGalleryPhotos(album.dataset.albumId!, album.dataset.albumName!);
+  const galleryPhoto = target.closest<HTMLElement>('[data-gallery-photo]');
+  if (galleryPhoto) showGalleryPreview(Number(galleryPhoto.dataset.galleryPhoto), galleryPhoto.dataset.galleryName!);
   if (target.closest('[data-upload]')) uploadInput.click();
   if (target.closest('[data-new-folder]')) openFolderDialog();
   if (target.closest('[data-close-folder-dialog]')) closeFolderDialog();
   if (target.closest('[data-add-favorite]')) addFavorite();
   if (target.closest('[data-separate]')) downloadSelected('separate');
   if (target.closest('[data-zip]')) downloadSelected('zip');
+  if (target.closest('[data-gallery-separate]')) downloadGallerySelected('separate');
+  if (target.closest('[data-gallery-zip]')) downloadGallerySelected('zip');
+  if (target.closest('[data-gallery-clear]')) {
+    gallerySelected.clear();
+    renderGalleryPhotos();
+    renderGallerySelection();
+  }
   if (target.closest('[data-clear]')) { selected.clear(); renderEntries(); renderSelection(); }
   if (target.closest('[data-close-preview]')) closePreview();
   if (target.closest('[data-root]')) { switchView('files'); loadDirectory('/'); }
@@ -394,6 +553,19 @@ document.addEventListener('click', (event) => {
   const sortOption = target.closest<HTMLButtonElement>('[data-sort-value]');
   if (sortOption) setSort(sortOption.dataset.sortValue!);
   if (!target.closest('#sort-select')) closeSortMenu();
+});
+
+document.querySelector('#gallery-back')!.addEventListener('click', renderGalleryAlbums);
+document.querySelector('#refresh-gallery')!.addEventListener('click', () => {
+  galleryLoaded = false;
+  loadGalleryAlbums(true);
+});
+document.querySelector('#gallery-select-all')!.addEventListener('click', () => {
+  gallerySelected = gallerySelected.size === galleryPhotos.length
+    ? new Set<number>()
+    : new Set(galleryPhotos.map((photo) => photo.id));
+  renderGalleryPhotos();
+  renderGallerySelection();
 });
 
 const favoritesElement = document.querySelector<HTMLDivElement>('#favorites')!;
@@ -457,6 +629,12 @@ document.addEventListener('change', (event) => {
     target.checked ? selected.add(target.dataset.select!) : selected.delete(target.dataset.select!);
     renderSelection();
     renderEntries();
+  }
+  if (target.matches('[data-gallery-select]')) {
+    const id = Number(target.dataset.gallerySelect);
+    target.checked ? gallerySelected.add(id) : gallerySelected.delete(id);
+    renderGalleryPhotos();
+    renderGallerySelection();
   }
 });
 
@@ -582,6 +760,12 @@ function showPreview(entry: FileEntry) {
 function closePreview() {
   document.querySelector<HTMLDivElement>('#preview')!.hidden = true;
   document.querySelector<HTMLImageElement>('#preview-image')!.src = '';
+}
+
+function showGalleryPreview(id: number, name: string) {
+  document.querySelector('#preview-name')!.textContent = name;
+  document.querySelector<HTMLImageElement>('#preview-image')!.src = `/api/gallery/image?id=${id}`;
+  document.querySelector<HTMLDivElement>('#preview')!.hidden = false;
 }
 
 function openFolderDialog() {

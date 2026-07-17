@@ -4,6 +4,7 @@ import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
 import 'package:file_transfer/services/http_server_service.dart';
+import 'package:file_transfer/services/media_gallery_service.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:isar/isar.dart';
 
@@ -19,6 +20,10 @@ final messageRepositoryProvider = Provider<MessageRepository>(
 
 final fileSystemServiceProvider = Provider<FileSystemService>(
   (ref) => FileSystemService(),
+);
+
+final mediaGalleryServiceProvider = Provider<MediaGalleryService>(
+  (ref) => MediaGalleryService(),
 );
 
 final settingsProvider = FutureProvider<AppSettings>(
@@ -68,6 +73,7 @@ final serverControllerProvider =
     settingsRepository: ref.watch(settingsRepositoryProvider),
     messageRepository: ref.watch(messageRepositoryProvider),
     fileSystemService: ref.watch(fileSystemServiceProvider),
+    mediaGalleryService: ref.watch(mediaGalleryServiceProvider),
   );
   ref.onDispose(controller.dispose);
   return controller;
@@ -78,14 +84,17 @@ class ServerController extends StateNotifier<ServerState> {
     required SettingsRepository settingsRepository,
     required MessageRepository messageRepository,
     required FileSystemService fileSystemService,
+    required MediaGalleryService mediaGalleryService,
   })  : _settingsRepository = settingsRepository,
         _messageRepository = messageRepository,
         _fileSystemService = fileSystemService,
+        _mediaGalleryService = mediaGalleryService,
         super(const ServerState());
 
   final SettingsRepository _settingsRepository;
   final MessageRepository _messageRepository;
   final FileSystemService _fileSystemService;
+  final MediaGalleryService _mediaGalleryService;
   HttpServerService? _server;
 
   Future<void> start() async {
@@ -97,6 +106,7 @@ class ServerController extends StateNotifier<ServerState> {
         settingsRepository: _settingsRepository,
         messageRepository: _messageRepository,
         fileSystemService: _fileSystemService,
+        mediaGalleryService: _mediaGalleryService,
       );
       final addresses = await server.start(settings.port);
       _server = server;
