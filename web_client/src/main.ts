@@ -42,7 +42,7 @@ let favoriteOrderChanged = false;
 let favoriteDragEndedAt = 0;
 let messages: TextMessage[] = [];
 let lastMessageId = 0;
-let messagePolling = false;
+let messageSyncRunning = false;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -91,7 +91,7 @@ app.innerHTML = `
         </div>
       </section>
       <section id="messages-view" class="messages-view" hidden>
-        <header class="message-header"><div><p>文本互传</p><h1>手机与网页之间<br />快速传递文本。</h1></div><span class="message-status"><i></i>自动同步</span></header>
+        <header class="message-header"><div><p>文本互传</p><h1>手机与网页之间<br />快速传递文本。</h1></div><span class="message-status" id="message-status"><i></i><span id="message-status-label">正在连接</span></span></header>
         <div id="message-list" class="message-list"><div class="message-empty">还没有文本消息</div></div>
         <form id="message-form" class="message-compose"><textarea id="message-input" maxlength="10000" rows="1" placeholder="输入要发送到手机的文本"></textarea><button class="button primary" id="send-message-button" type="submit">发送</button></form>
       </section>
@@ -136,8 +136,8 @@ async function initialize() {
     favorites = settings.favoritePaths;
     renderFavorites();
     fillSettings(settings);
-    await Promise.all([loadDirectory(status.startPath), loadMessages(true)]);
-    window.setInterval(() => loadMessages(false), 1200);
+    await Promise.all([loadDirectory(status.startPath), loadMessageHistory()]);
+    startMessageSync();
   } catch (error) { showToast(messageOf(error), true); }
 }
 
@@ -159,24 +159,37 @@ async function loadDirectory(path = currentPath) {
   finally { loading.hidden = true; }
 }
 
-async function loadMessages(initial: boolean) {
-  if (messagePolling) return;
-  messagePolling = true;
-  try {
-    const query = !initial && lastMessageId ? `?after=${lastMessageId}` : '';
-    const result = await api<{ messages: TextMessage[] }>(`/api/messages${query}`);
-    if (initial) messages = result.messages;
-    else if (result.messages.length) messages.push(...result.messages);
-    if (result.messages.length) {
-      lastMessageId = result.messages[result.messages.length - 1].id;
-      renderMessages();
-    } else if (initial) {
-      renderMessages();
+async function loadMessageHistory() {
+  const result = await api<{ messages: TextMessage[] }>('/api/messages');
+  messages = result.messages;
+  lastMessageId = messages.length ? messages[messages.length - 1].id : 0;
+  renderMessages();
+}
+
+async function startMessageSync() {
+  if (messageSyncRunning) return;
+  messageSyncRunning = true;
+  const status = document.querySelector<HTMLElement>('#message-status')!;
+  const label = document.querySelector('#message-status-label')!;
+  while (messageSyncRunning) {
+    try {
+      const payload = await api<{ messages: TextMessage[] }>(`/api/messages/wait?after=${lastMessageId}`);
+      status.classList.remove('reconnecting');
+      label.textContent = '实时同步';
+      const knownIds = new Set(messages.map((message) => message.id));
+      const newMessages = payload.messages.filter((message) => !knownIds.has(message.id));
+      if (newMessages.length) {
+        messages.push(...newMessages);
+        messages.sort((left, right) => left.id - right.id);
+        if (messages.length > 200) messages = messages.slice(-200);
+        lastMessageId = messages[messages.length - 1].id;
+        renderMessages();
+      }
+    } catch (error) {
+      status.classList.add('reconnecting');
+      label.textContent = '正在重连';
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
-  } catch (error) {
-    if (initial) showToast(messageOf(error), true);
-  } finally {
-    messagePolling = false;
   }
 }
 
@@ -340,7 +353,7 @@ function switchView(view: 'files' | 'messages' | 'settings') {
   document.querySelector<HTMLElement>('#settings-view')!.hidden = view !== 'settings';
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
   if (view === 'settings') openSettings().catch((error) => showToast(messageOf(error), true));
-  if (view === 'messages') loadMessages(messages.length === 0);
+  if (view === 'messages') renderMessages();
 }
 
 document.addEventListener('click', (event) => {

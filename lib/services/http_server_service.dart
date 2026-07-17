@@ -33,7 +33,7 @@ class HttpServerService {
   Future<List<String>> start(int port) async {
     if (_server != null) return _networkAddresses(port);
     final handler = const Pipeline()
-        .addMiddleware(logRequests())
+        .addMiddleware(_requestLoggingMiddleware())
         .addMiddleware(_errorMiddleware())
         .addHandler(_router.call);
     _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
@@ -57,6 +57,7 @@ class HttpServerService {
     router.get('/api/settings', _getSettings);
     router.put('/api/settings', _updateSettings);
     router.get('/api/messages', _getMessages);
+    router.get('/api/messages/wait', _waitForMessages);
     router.post('/api/messages', _sendMessage);
     router.post('/api/favorites', _addFavorite);
     router.put('/api/favorites', _reorderFavorites);
@@ -96,6 +97,18 @@ class HttpServerService {
             status: 500,
           );
         }
+      };
+    };
+  }
+
+  Middleware _requestLoggingMiddleware() {
+    return (innerHandler) {
+      final loggedHandler = logRequests()(innerHandler);
+      return (request) {
+        if (request.url.path == 'api/messages/wait') {
+          return innerHandler(request);
+        }
+        return loggedHandler(request);
       };
     };
   }
@@ -274,6 +287,16 @@ class HttpServerService {
   Future<Response> _getMessages(Request request) async {
     final afterId = int.tryParse(request.url.queryParameters['after'] ?? '');
     final messages = await _messageRepository.list(afterId: afterId);
+    return _json(<String, dynamic>{
+      'messages': messages.map(_messageJson).toList(),
+    });
+  }
+
+  Future<Response> _waitForMessages(Request request) async {
+    final afterId =
+        int.tryParse(request.url.queryParameters['after'] ?? '') ?? 0;
+    final messages =
+        await _messageRepository.waitForNewMessages(afterId: afterId);
     return _json(<String, dynamic>{
       'messages': messages.map(_messageJson).toList(),
     });

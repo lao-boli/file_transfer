@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_transfer/models/text_message.dart';
 import 'package:isar/isar.dart';
 
@@ -48,6 +50,25 @@ class MessageRepository {
     yield await list();
     await for (final _ in _isar.textMessages.watchLazy()) {
       yield await list();
+    }
+  }
+
+  Future<List<TextMessage>> waitForNewMessages({
+    required int afterId,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final existing = await list(afterId: afterId);
+    if (existing.isNotEmpty) return existing;
+    try {
+      return await watch()
+          .map(
+            (messages) =>
+                messages.where((message) => message.id > afterId).toList(),
+          )
+          .firstWhere((messages) => messages.isNotEmpty)
+          .timeout(timeout);
+    } on TimeoutException {
+      return <TextMessage>[];
     }
   }
 }
