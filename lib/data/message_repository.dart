@@ -1,0 +1,53 @@
+import 'package:file_transfer/models/text_message.dart';
+import 'package:isar/isar.dart';
+
+class MessageRepository {
+  MessageRepository(this._isar);
+
+  final Isar _isar;
+
+  Future<TextMessage> send({
+    required String content,
+    required String source,
+  }) async {
+    final normalizedContent = content.trim();
+    if (normalizedContent.isEmpty) {
+      throw const FormatException('消息内容不能为空');
+    }
+    if (normalizedContent.length > 10000) {
+      throw const FormatException('消息内容不能超过 10000 个字符');
+    }
+    final message = TextMessage()
+      ..content = normalizedContent
+      ..source = source
+      ..createdAt = DateTime.now();
+    await _isar.writeTxn(() => _isar.textMessages.put(message));
+    return message;
+  }
+
+  Future<List<TextMessage>> list({int? afterId, int limit = 200}) {
+    if (afterId != null) {
+      return _isar.textMessages
+          .where()
+          .idGreaterThan(afterId)
+          .limit(limit)
+          .findAll();
+    }
+    return _isar.textMessages
+        .where()
+        .anyId()
+        .sortByCreatedAtDesc()
+        .limit(limit)
+        .findAll()
+        .then(
+          (messages) => messages.reversed.toList(),
+        );
+  }
+
+  Stream<List<TextMessage>> watch() async* {
+    yield await list();
+    await for (final _ in _isar.textMessages.watchLazy()) {
+      yield await list();
+    }
+  }
+}

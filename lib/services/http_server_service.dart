@@ -4,7 +4,9 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:file_transfer/data/message_repository.dart';
 import 'package:file_transfer/data/settings_repository.dart';
+import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
 import 'package:flutter/services.dart';
 import 'package:http_parser/http_parser.dart';
@@ -17,11 +19,14 @@ import 'package:shelf_router/shelf_router.dart';
 class HttpServerService {
   HttpServerService({
     required SettingsRepository settingsRepository,
+    required MessageRepository messageRepository,
     required FileSystemService fileSystemService,
   })  : _settingsRepository = settingsRepository,
+        _messageRepository = messageRepository,
         _files = fileSystemService;
 
   final SettingsRepository _settingsRepository;
+  final MessageRepository _messageRepository;
   final FileSystemService _files;
   HttpServer? _server;
 
@@ -51,6 +56,8 @@ class HttpServerService {
     router.get('/api/preview', _previewFile);
     router.get('/api/settings', _getSettings);
     router.put('/api/settings', _updateSettings);
+    router.get('/api/messages', _getMessages);
+    router.post('/api/messages', _sendMessage);
     router.post('/api/favorites', _addFavorite);
     router.put('/api/favorites', _reorderFavorites);
     router.delete('/api/favorites', _removeFavorite);
@@ -264,6 +271,24 @@ class HttpServerService {
     return _json(_settingsJson(settings));
   }
 
+  Future<Response> _getMessages(Request request) async {
+    final afterId = int.tryParse(request.url.queryParameters['after'] ?? '');
+    final messages = await _messageRepository.list(afterId: afterId);
+    return _json(<String, dynamic>{
+      'messages': messages.map(_messageJson).toList(),
+    });
+  }
+
+  Future<Response> _sendMessage(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final message = await _messageRepository.send(
+      content: body['content'] as String? ?? '',
+      source: 'web',
+    );
+    return _json(_messageJson(message), status: 201);
+  }
+
   Future<Response> _addFavorite(Request request) async {
     final body =
         jsonDecode(await request.readAsString()) as Map<String, dynamic>;
@@ -344,6 +369,13 @@ class HttpServerService {
         'defaultPath': settings.defaultPath,
         'lastPath': settings.lastPath,
         'favoritePaths': settings.favoritePaths,
+      };
+
+  Map<String, dynamic> _messageJson(TextMessage message) => <String, dynamic>{
+        'id': message.id,
+        'content': message.content,
+        'source': message.source,
+        'createdAt': message.createdAt.toIso8601String(),
       };
 
   Response _json(Object body, {int status = 200}) {

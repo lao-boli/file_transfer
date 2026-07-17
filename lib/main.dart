@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_transfer/models/app_settings.dart';
+import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/providers/app_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -12,8 +13,10 @@ import 'package:permission_handler/permission_handler.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final directory = await getApplicationDocumentsDirectory();
-  final isar = await Isar.open(<CollectionSchema<dynamic>>[AppSettingsSchema],
-      directory: directory.path);
+  final isar = await Isar.open(
+    <CollectionSchema<dynamic>>[AppSettingsSchema, TextMessageSchema],
+    directory: directory.path,
+  );
   runApp(
     ProviderScope(
       overrides: <Override>[isarProvider.overrideWithValue(isar)],
@@ -63,6 +66,7 @@ class HomePage extends HookConsumerWidget {
     final server = ref.watch(serverControllerProvider);
     final settings = ref.watch(settingsProvider);
     final permissionGranted = useState(!Platform.isAndroid);
+    final currentTab = useState(0);
 
     Future<void> refreshPermission() async {
       if (!Platform.isAndroid) return;
@@ -83,56 +87,113 @@ class HomePage extends HookConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('局域网文件站'),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: Text(server.isRunning ? '服务运行中' : '服务已停止'),
-            ),
-          ),
-        ],
+        title: Text(<String>['浏览器访问', '系统配置', '文本消息'][currentTab.value]),
+        actions: currentTab.value == 0
+            ? <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Center(
+                    child: Text(server.isRunning ? '服务运行中' : '服务已停止'),
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        child: IndexedStack(
+          index: currentTab.value,
           children: <Widget>[
-            _ServerPanel(server: server),
-            const SizedBox(height: 28),
-            if (!permissionGranted.value)
-              _PermissionPanel(
-                onRequest: () async {
-                  await Permission.manageExternalStorage.request();
-                  await Permission.storage.request();
-                  await refreshPermission();
-                },
-              ),
-            if (!permissionGranted.value) const SizedBox(height: 28),
+            _BrowserAccessTab(
+              server: server,
+              permissionGranted: permissionGranted.value,
+              onRequestPermission: () async {
+                await Permission.manageExternalStorage.request();
+                await Permission.storage.request();
+                await refreshPermission();
+              },
+            ),
             settings.when(
-              data: (value) => _SettingsPanel(settings: value),
-              error: (error, _) => Text('配置加载失败：$error'),
+              data: (value) => ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                children: <Widget>[_SettingsPanel(settings: value)],
+              ),
+              error: (error, _) => Center(child: Text('配置加载失败：$error')),
               loading: () => const Center(child: CircularProgressIndicator()),
             ),
+            const _MessagesPanel(),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: server.isBusy
-            ? null
-            : () async {
-                final controller = ref.read(serverControllerProvider.notifier);
-                server.isRunning
-                    ? await controller.stop()
-                    : await controller.start();
-              },
-        icon: server.isBusy
-            ? const SizedBox.square(
-                dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : Icon(server.isRunning
-                ? Icons.stop_rounded
-                : Icons.play_arrow_rounded),
-        label: Text(server.isRunning ? '停止服务' : '启动服务'),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: currentTab.value,
+        onDestinationSelected: (index) => currentTab.value = index,
+        destinations: const <NavigationDestination>[
+          NavigationDestination(
+            icon: Icon(Icons.language_rounded),
+            selectedIcon: Icon(Icons.language),
+            label: '浏览器访问',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.tune_rounded),
+            selectedIcon: Icon(Icons.tune),
+            label: '系统配置',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: Icon(Icons.chat_bubble_rounded),
+            label: '文本消息',
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _BrowserAccessTab extends HookConsumerWidget {
+  const _BrowserAccessTab({
+    required this.server,
+    required this.permissionGranted,
+    required this.onRequestPermission,
+  });
+
+  final ServerState server;
+  final bool permissionGranted;
+  final VoidCallback onRequestPermission;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: <Widget>[
+        _ServerPanel(server: server),
+        if (!permissionGranted) ...<Widget>[
+          const SizedBox(height: 8),
+          _PermissionPanel(onRequest: onRequestPermission),
+        ],
+        const SizedBox(height: 20),
+        FilledButton.icon(
+          onPressed: server.isBusy
+              ? null
+              : () async {
+                  final controller =
+                      ref.read(serverControllerProvider.notifier);
+                  server.isRunning
+                      ? await controller.stop()
+                      : await controller.start();
+                },
+          icon: server.isBusy
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  server.isRunning
+                      ? Icons.stop_circle_outlined
+                      : Icons.play_circle_outline_rounded,
+                ),
+          label: Text(server.isRunning ? '停止 HTTP 服务' : '启动 HTTP 服务'),
+        ),
+      ],
     );
   }
 }
@@ -212,6 +273,192 @@ class _PermissionPanel extends HookConsumerWidget {
         ),
         const Divider(height: 40),
       ],
+    );
+  }
+}
+
+class _MessagesPanel extends HookConsumerWidget {
+  const _MessagesPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final messages = ref.watch(messagesProvider);
+    final messageController = useTextEditingController();
+    final scrollController = useScrollController();
+    final sending = useState(false);
+    final messageCount = messages.valueOrNull?.length ?? 0;
+
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (scrollController.hasClients) {
+          scrollController.animateTo(
+            scrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+      return null;
+    }, <Object?>[messageCount]);
+
+    Future<void> sendMessage() async {
+      final content = messageController.text.trim();
+      if (content.isEmpty || sending.value) return;
+      sending.value = true;
+      try {
+        await ref.read(messageRepositoryProvider).send(
+              content: content,
+              source: 'app',
+            );
+        messageController.clear();
+      } catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+        }
+      } finally {
+        sending.value = false;
+      }
+    }
+
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: messages.when(
+            data: (items) {
+              if (items.isEmpty) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.forum_outlined,
+                        size: 50,
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '还没有文本消息',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '从手机或网页发送的文本会显示在这里。',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return ListView.builder(
+                controller: scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+                itemCount: items.length,
+                itemBuilder: (context, index) =>
+                    _MessageBubble(message: items[index]),
+              );
+            },
+            error: (error, _) => Center(child: Text('消息加载失败：$error')),
+            loading: () => const Center(child: CircularProgressIndicator()),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            border: Border(
+              top: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: messageController,
+                  minLines: 1,
+                  maxLines: 5,
+                  textInputAction: TextInputAction.newline,
+                  decoration: const InputDecoration(
+                    hintText: '输入要发送到网页的文本',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              IconButton.filled(
+                onPressed: sending.value ? null : sendMessage,
+                icon: sending.value
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded),
+                tooltip: '发送消息',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MessageBubble extends HookConsumerWidget {
+  const _MessageBubble({required this.message});
+
+  final TextMessage message;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fromApp = message.source == 'app';
+    final time = message.createdAt.toLocal();
+    final timeLabel =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: fromApp ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        ),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+        decoration: BoxDecoration(
+          color: fromApp
+              ? Theme.of(context).colorScheme.primaryContainer
+              : Colors.white,
+          borderRadius: BorderRadius.circular(15).copyWith(
+            bottomRight: fromApp ? const Radius.circular(4) : null,
+            bottomLeft: fromApp ? null : const Radius.circular(4),
+          ),
+          border: fromApp
+              ? null
+              : Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SelectableText(message.content),
+            const SizedBox(height: 5),
+            Text(
+              '${fromApp ? '手机' : '网页'} · $timeLabel',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

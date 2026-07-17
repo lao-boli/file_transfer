@@ -19,6 +19,13 @@ type Settings = {
 
 type FileResponse = { path: string; parent: string | null; entries: FileEntry[]; skippedEntries?: number };
 
+type TextMessage = {
+  id: number;
+  content: string;
+  source: 'app' | 'web';
+  createdAt: string;
+};
+
 const app = document.querySelector<HTMLDivElement>('#app')!;
 let currentPath = '/';
 let entries: FileEntry[] = [];
@@ -33,6 +40,9 @@ let searchTimer = 0;
 let draggedFavorite: HTMLElement | null = null;
 let favoriteOrderChanged = false;
 let favoriteDragEndedAt = 0;
+let messages: TextMessage[] = [];
+let lastMessageId = 0;
+let messagePolling = false;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -45,12 +55,13 @@ app.innerHTML = `
     <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4.5h16V15"/></symbol>
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v12m0 0 4.5-4.5M12 16l-4.5-4.5M4 19.5h16"/></symbol>
     <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M20 12a8 8 0 0 0-.1-1.2l2-1.5-2-3.4-2.5 1a8 8 0 0 0-2-1.2L15 3h-4l-.4 2.7a8 8 0 0 0-2 1.2l-2.5-1-2 3.4 2 1.5A8 8 0 0 0 6 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.5-1a8 8 0 0 0 2 1.2L11 21h4l.4-2.7a8 8 0 0 0 2-1.2l2.5 1 2-3.4-2-1.5A8 8 0 0 0 20 12Z"/></symbol>
+    <symbol id="message" viewBox="0 0 24 24"><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 3v-3H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><path d="M7.5 10h9M7.5 13.5h6"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
       <button class="brand" data-root><span class="brand-mark">${icon('folder')}</span><span><strong>文件站</strong><small>LOCAL TRANSFER</small></span></button>
-      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button></nav>
+      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button></nav>
       <section class="side-section">
         <div class="side-title"><span>常用目录</span><button class="icon-button" title="收藏当前目录" data-add-favorite>${icon('star')}</button></div>
         <div id="favorites"></div>
@@ -79,6 +90,11 @@ app.innerHTML = `
           <div id="loading" class="loading"><i></i>正在读取目录</div>
         </div>
       </section>
+      <section id="messages-view" class="messages-view" hidden>
+        <header class="message-header"><div><p>文本互传</p><h1>手机与网页之间<br />快速传递文本。</h1></div><span class="message-status"><i></i>自动同步</span></header>
+        <div id="message-list" class="message-list"><div class="message-empty">还没有文本消息</div></div>
+        <form id="message-form" class="message-compose"><textarea id="message-input" maxlength="10000" rows="1" placeholder="输入要发送到手机的文本"></textarea><button class="button primary" id="send-message-button" type="submit">发送</button></form>
+      </section>
       <section id="settings-view" class="settings-view" hidden>
         <header><p>系统配置</p><h1>选择每次连接时<br />从哪里继续。</h1></header>
         <form id="settings-form">
@@ -103,6 +119,7 @@ const fileGrid = document.querySelector<HTMLDivElement>('#file-grid')!;
 const loading = document.querySelector<HTMLDivElement>('#loading')!;
 const emptyState = document.querySelector<HTMLDivElement>('#empty-state')!;
 const uploadInput = document.querySelector<HTMLInputElement>('#upload-input')!;
+const messageList = document.querySelector<HTMLDivElement>('#message-list')!;
 
 async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
@@ -119,7 +136,8 @@ async function initialize() {
     favorites = settings.favoritePaths;
     renderFavorites();
     fillSettings(settings);
-    await loadDirectory(status.startPath);
+    await Promise.all([loadDirectory(status.startPath), loadMessages(true)]);
+    window.setInterval(() => loadMessages(false), 1200);
   } catch (error) { showToast(messageOf(error), true); }
 }
 
@@ -139,6 +157,43 @@ async function loadDirectory(path = currentPath) {
     renderEntries();
   } catch (error) { showToast(messageOf(error), true); }
   finally { loading.hidden = true; }
+}
+
+async function loadMessages(initial: boolean) {
+  if (messagePolling) return;
+  messagePolling = true;
+  try {
+    const query = !initial && lastMessageId ? `?after=${lastMessageId}` : '';
+    const result = await api<{ messages: TextMessage[] }>(`/api/messages${query}`);
+    if (initial) messages = result.messages;
+    else if (result.messages.length) messages.push(...result.messages);
+    if (result.messages.length) {
+      lastMessageId = result.messages[result.messages.length - 1].id;
+      renderMessages();
+    } else if (initial) {
+      renderMessages();
+    }
+  } catch (error) {
+    if (initial) showToast(messageOf(error), true);
+  } finally {
+    messagePolling = false;
+  }
+}
+
+function renderMessages() {
+  const nearBottom = messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight < 100;
+  if (!messages.length) {
+    messageList.innerHTML = '<div class="message-empty">还没有文本消息<br><small>从手机或网页发送的内容会显示在这里。</small></div>';
+    return;
+  }
+  messageList.innerHTML = messages.map((message) => `
+    <article class="web-message ${message.source === 'web' ? 'from-web' : 'from-app'}">
+      <div class="message-body">${escapeHtml(message.content)}</div>
+      <footer><span>${message.source === 'web' ? '网页' : '手机'}</span><time>${formatMessageTime(message.createdAt)}</time></footer>
+    </article>`).join('');
+  if (nearBottom || messages.length <= 200) {
+    requestAnimationFrame(() => { messageList.scrollTop = messageList.scrollHeight; });
+  }
 }
 
 function renderEntries() {
@@ -279,17 +334,19 @@ function toggleDefaultPath() {
   document.querySelector<HTMLInputElement>('#default-path')!.disabled = useLast;
 }
 
-function switchView(view: 'files' | 'settings') {
+function switchView(view: 'files' | 'messages' | 'settings') {
   document.querySelector<HTMLElement>('#files-view')!.hidden = view !== 'files';
+  document.querySelector<HTMLElement>('#messages-view')!.hidden = view !== 'messages';
   document.querySelector<HTMLElement>('#settings-view')!.hidden = view !== 'settings';
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
   if (view === 'settings') openSettings().catch((error) => showToast(messageOf(error), true));
+  if (view === 'messages') loadMessages(messages.length === 0);
 }
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const viewButton = target.closest<HTMLElement>('[data-view]');
-  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'settings');
+  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'messages' | 'settings');
   const pathButton = target.closest<HTMLElement>('[data-path]');
   if (pathButton) loadDirectory(pathButton.dataset.path);
   const favorite = target.closest<HTMLElement>('[data-favorite]');
@@ -466,6 +523,43 @@ document.querySelector<HTMLFormElement>('#settings-form')!.addEventListener('sub
   } catch (error) { showToast(messageOf(error), true); }
 });
 
+document.querySelector<HTMLFormElement>('#message-form')!.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = document.querySelector<HTMLTextAreaElement>('#message-input')!;
+  const button = document.querySelector<HTMLButtonElement>('#send-message-button')!;
+  const content = input.value.trim();
+  if (!content) {
+    input.focus();
+    return;
+  }
+  button.disabled = true;
+  button.textContent = '发送中…';
+  try {
+    const message = await api<TextMessage>('/api/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    });
+    if (!messages.some((item) => item.id === message.id)) messages.push(message);
+    lastMessageId = Math.max(lastMessageId, message.id);
+    input.value = '';
+    input.style.height = '';
+    renderMessages();
+  } catch (error) {
+    showToast(messageOf(error), true);
+  } finally {
+    button.disabled = false;
+    button.textContent = '发送';
+    input.focus();
+  }
+});
+
+document.querySelector<HTMLTextAreaElement>('#message-input')!.addEventListener('input', (event) => {
+  const input = event.target as HTMLTextAreaElement;
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+});
+
 function showPreview(entry: FileEntry) {
   document.querySelector('#preview-name')!.textContent = entry.name;
   document.querySelector<HTMLImageElement>('#preview-image')!.src = `/api/preview?path=${encodeURIComponent(entry.path)}`;
@@ -533,6 +627,7 @@ function basename(path: string) { return path.split('/').filter(Boolean).pop() ?
 function extensionLabel(name: string) { const ext = name.split('.').pop(); return ext && ext !== name ? `${ext.toUpperCase()} 文件` : '文件'; }
 function formatBytes(bytes: number) { if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1); return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`; }
 function formatDate(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
+function formatMessageTime(value: string) { return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
 function escapeHtml(value: string) { return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]!)); }
 
 initialize();

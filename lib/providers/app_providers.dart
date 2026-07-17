@@ -1,5 +1,7 @@
 import 'package:file_transfer/data/settings_repository.dart';
+import 'package:file_transfer/data/message_repository.dart';
 import 'package:file_transfer/models/app_settings.dart';
+import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
 import 'package:file_transfer/services/http_server_service.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -11,12 +13,20 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => SettingsRepository(ref.watch(isarProvider)),
 );
 
+final messageRepositoryProvider = Provider<MessageRepository>(
+  (ref) => MessageRepository(ref.watch(isarProvider)),
+);
+
 final fileSystemServiceProvider = Provider<FileSystemService>(
   (ref) => FileSystemService(),
 );
 
 final settingsProvider = FutureProvider<AppSettings>(
   (ref) => ref.watch(settingsRepositoryProvider).load(),
+);
+
+final messagesProvider = StreamProvider<List<TextMessage>>(
+  (ref) => ref.watch(messageRepositoryProvider).watch(),
 );
 
 class ServerState {
@@ -56,6 +66,7 @@ final serverControllerProvider =
     StateNotifierProvider<ServerController, ServerState>((ref) {
   final controller = ServerController(
     settingsRepository: ref.watch(settingsRepositoryProvider),
+    messageRepository: ref.watch(messageRepositoryProvider),
     fileSystemService: ref.watch(fileSystemServiceProvider),
   );
   ref.onDispose(controller.dispose);
@@ -65,12 +76,15 @@ final serverControllerProvider =
 class ServerController extends StateNotifier<ServerState> {
   ServerController({
     required SettingsRepository settingsRepository,
+    required MessageRepository messageRepository,
     required FileSystemService fileSystemService,
   })  : _settingsRepository = settingsRepository,
+        _messageRepository = messageRepository,
         _fileSystemService = fileSystemService,
         super(const ServerState());
 
   final SettingsRepository _settingsRepository;
+  final MessageRepository _messageRepository;
   final FileSystemService _fileSystemService;
   HttpServerService? _server;
 
@@ -81,6 +95,7 @@ class ServerController extends StateNotifier<ServerState> {
       final settings = await _settingsRepository.load();
       final server = HttpServerService(
         settingsRepository: _settingsRepository,
+        messageRepository: _messageRepository,
         fileSystemService: _fileSystemService,
       );
       final addresses = await server.start(settings.port);
