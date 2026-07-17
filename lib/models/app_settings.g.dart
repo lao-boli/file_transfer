@@ -41,6 +41,11 @@ const AppSettingsSchema = CollectionSchema(
       id: 4,
       name: r'restoreLastPath',
       type: IsarType.bool,
+    ),
+    r'uploadConflictPolicy': PropertySchema(
+      id: 5,
+      name: r'uploadConflictPolicy',
+      type: IsarType.string,
     )
   },
   estimateSize: _appSettingsEstimateSize,
@@ -72,6 +77,7 @@ int _appSettingsEstimateSize(
     }
   }
   bytesCount += 3 + object.lastPath.length * 3;
+  bytesCount += 3 + object.uploadConflictPolicy.length * 3;
   return bytesCount;
 }
 
@@ -86,6 +92,7 @@ void _appSettingsSerialize(
   writer.writeString(offsets[2], object.lastPath);
   writer.writeLong(offsets[3], object.port);
   writer.writeBool(offsets[4], object.restoreLastPath);
+  writer.writeString(offsets[5], object.uploadConflictPolicy);
 }
 
 AppSettings _appSettingsDeserialize(
@@ -101,6 +108,7 @@ AppSettings _appSettingsDeserialize(
   object.lastPath = reader.readString(offsets[2]);
   object.port = reader.readLong(offsets[3]);
   object.restoreLastPath = reader.readBool(offsets[4]);
+  object.uploadConflictPolicy = reader.readString(offsets[5]);
   return object;
 }
 
@@ -121,6 +129,8 @@ P _appSettingsDeserializeProp<P>(
       return (reader.readLong(offset)) as P;
     case 4:
       return (reader.readBool(offset)) as P;
+    case 5:
+      return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -830,6 +840,142 @@ extension AppSettingsQueryFilter
       ));
     });
   }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'uploadConflictPolicy',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'uploadConflictPolicy',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'uploadConflictPolicy',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'uploadConflictPolicy',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      uploadConflictPolicyIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'uploadConflictPolicy',
+        value: '',
+      ));
+    });
+  }
 }
 
 extension AppSettingsQueryObject
@@ -886,6 +1032,20 @@ extension AppSettingsQuerySortBy
       sortByRestoreLastPathDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'restoreLastPath', Sort.desc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      sortByUploadConflictPolicy() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uploadConflictPolicy', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      sortByUploadConflictPolicyDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uploadConflictPolicy', Sort.desc);
     });
   }
 }
@@ -952,6 +1112,20 @@ extension AppSettingsQuerySortThenBy
       return query.addSortBy(r'restoreLastPath', Sort.desc);
     });
   }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      thenByUploadConflictPolicy() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uploadConflictPolicy', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      thenByUploadConflictPolicyDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'uploadConflictPolicy', Sort.desc);
+    });
+  }
 }
 
 extension AppSettingsQueryWhereDistinct
@@ -986,6 +1160,14 @@ extension AppSettingsQueryWhereDistinct
       distinctByRestoreLastPath() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'restoreLastPath');
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QDistinct>
+      distinctByUploadConflictPolicy({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'uploadConflictPolicy',
+          caseSensitive: caseSensitive);
     });
   }
 }
@@ -1026,6 +1208,13 @@ extension AppSettingsQueryProperty
   QueryBuilder<AppSettings, bool, QQueryOperations> restoreLastPathProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'restoreLastPath');
+    });
+  }
+
+  QueryBuilder<AppSettings, String, QQueryOperations>
+      uploadConflictPolicyProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'uploadConflictPolicy');
     });
   }
 }

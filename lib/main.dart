@@ -478,6 +478,7 @@ class _SettingsPanel extends HookConsumerWidget {
     final portController =
         useTextEditingController(text: settings.port.toString());
     final pathController = useTextEditingController(text: settings.defaultPath);
+    final uploadConflictPolicy = useState(settings.uploadConflictPolicy);
     final saving = useState(false);
 
     return Column(
@@ -521,6 +522,27 @@ class _SettingsPanel extends HookConsumerWidget {
           decoration: const InputDecoration(
               labelText: 'HTTP 服务端口', prefixIcon: Icon(Icons.lan_rounded)),
         ),
+        const SizedBox(height: 20),
+        Text('上传文件重名时', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: const <(String, String)>[
+            (uploadConflictAsk, '每次询问'),
+            (uploadConflictOverwrite, '全部覆盖'),
+            (uploadConflictRename, '全部自动重命名'),
+            (uploadConflictSkip, '全部跳过'),
+          ]
+              .map(
+                (item) => ChoiceChip(
+                  label: Text(item.$2),
+                  selected: uploadConflictPolicy.value == item.$1,
+                  onSelected: (_) => uploadConflictPolicy.value = item.$1,
+                ),
+              )
+              .toList(),
+        ),
         const SizedBox(height: 18),
         FilledButton(
           onPressed: saving.value
@@ -539,6 +561,7 @@ class _SettingsPanel extends HookConsumerWidget {
                         defaultPath: pathController.text.trim().isEmpty
                             ? '/'
                             : pathController.text.trim(),
+                        uploadConflictPolicy: uploadConflictPolicy.value,
                       );
                   ref.invalidate(settingsProvider);
                   saving.value = false;

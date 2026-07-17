@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:file_transfer/data/message_repository.dart';
 import 'package:file_transfer/data/settings_repository.dart';
+import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
 import 'package:file_transfer/services/media_gallery_service.dart';
@@ -55,6 +56,7 @@ class HttpServerService {
     router.get('/api/files', _listFiles);
     router.post('/api/directories', _createDirectory);
     router.post('/api/upload', _uploadFiles);
+    router.post('/api/upload/conflicts', _uploadConflicts);
     router.get('/api/download', _downloadFile);
     router.post('/api/download/batch', _batchDownload);
     router.get('/api/preview', _previewFile);
@@ -169,6 +171,15 @@ class HttpServerService {
 
   Future<Response> _uploadFiles(Request request) async {
     final destinationPath = request.url.queryParameters['path'] ?? '/';
+    final policy =
+        request.url.queryParameters['policy'] ?? uploadConflictOverwrite;
+    if (!<String>{
+      uploadConflictOverwrite,
+      uploadConflictRename,
+      uploadConflictSkip,
+    }.contains(policy)) {
+      throw const FormatException('无效的文件重名处理方式');
+    }
     final destination = Directory(_files.resolve(destinationPath));
     if (!await destination.exists()) {
       throw const FileSystemException('上传目录不存在');
@@ -184,18 +195,75 @@ class HttpServerService {
 
     final parts = MimeMultipartTransformer(boundary).bind(request.read());
     final uploaded = <String>[];
+    final skipped = <String>[];
+    final renamed = <Map<String, String>>[];
     await for (final part in parts) {
       final disposition = part.headers['content-disposition'];
       if (disposition == null) continue;
       final filename = _multipartFilename(disposition);
       if (filename == null || filename.isEmpty) continue;
-      final safeName = p.basename(filename.replaceAll('\\', '/'));
+      final safeName = _safeUploadName(filename);
       if (safeName.isEmpty || safeName == '.' || safeName == '..') continue;
-      final file = File(p.join(destination.path, safeName));
+      var targetName = safeName;
+      var file = File(p.join(destination.path, targetName));
+      final directoryConflict = await Directory(file.path).exists();
+      final fileConflict = await file.exists();
+      if (directoryConflict || fileConflict) {
+        if (policy == uploadConflictSkip) {
+          await part.drain<void>();
+          skipped.add(safeName);
+          continue;
+        }
+        if (policy == uploadConflictRename) {
+          targetName = await _availableUploadName(destination, safeName);
+          file = File(p.join(destination.path, targetName));
+          renamed.add(<String, String>{'from': safeName, 'to': targetName});
+        } else if (directoryConflict) {
+          await part.drain<void>();
+          skipped.add(safeName);
+          continue;
+        }
+      }
       await part.pipe(file.openWrite());
-      uploaded.add(safeName);
+      uploaded.add(targetName);
     }
-    return _json(<String, dynamic>{'uploaded': uploaded});
+    return _json(<String, dynamic>{
+      'uploaded': uploaded,
+      'skipped': skipped,
+      'renamed': renamed,
+    });
+  }
+
+  Future<Response> _uploadConflicts(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final destinationPath = body['path'] as String? ?? '/';
+    final destination = Directory(_files.resolve(destinationPath));
+    if (!await destination.exists()) {
+      throw const FileSystemException('上传目录不存在');
+    }
+    final names = body['names'] as List<dynamic>? ?? const <dynamic>[];
+    final seen = <String>{};
+    final conflicts = <Map<String, dynamic>>[];
+    for (var index = 0; index < names.length; index++) {
+      final value = names[index];
+      if (value is! String) continue;
+      final safeName = _safeUploadName(value);
+      if (safeName.isEmpty || safeName == '.' || safeName == '..') continue;
+      final targetPath = p.join(destination.path, safeName);
+      final directoryConflict = await Directory(targetPath).exists();
+      final fileConflict = await File(targetPath).exists();
+      final duplicateConflict = !seen.add(safeName.toLowerCase());
+      if (directoryConflict || fileConflict || duplicateConflict) {
+        conflicts.add(<String, dynamic>{
+          'index': index,
+          'name': safeName,
+          'isDirectory': directoryConflict,
+          'isDuplicate': duplicateConflict,
+        });
+      }
+    }
+    return _json(<String, dynamic>{'conflicts': conflicts});
   }
 
   Future<Response> _downloadFile(Request request) async {
@@ -290,6 +358,7 @@ class HttpServerService {
       port: port,
       restoreLastPath: body['restoreLastPath'] as bool?,
       defaultPath: body['defaultPath'] as String?,
+      uploadConflictPolicy: _uploadConflictPolicy(body['uploadConflictPolicy']),
     );
     return _json(_settingsJson(settings));
   }
@@ -501,8 +570,41 @@ class HttpServerService {
         'restoreLastPath': settings.restoreLastPath,
         'defaultPath': settings.defaultPath,
         'lastPath': settings.lastPath,
+        'uploadConflictPolicy': settings.uploadConflictPolicy,
         'favoritePaths': settings.favoritePaths,
       };
+
+  String? _uploadConflictPolicy(dynamic value) {
+    if (value == null) return null;
+    if (value is! String || !uploadConflictPolicies.contains(value)) {
+      throw const FormatException('无效的文件重名处理方式');
+    }
+    return value;
+  }
+
+  String _safeUploadName(String filename) {
+    return p.basename(filename.replaceAll('\\', '/'));
+  }
+
+  Future<String> _availableUploadName(
+    Directory destination,
+    String originalName,
+  ) async {
+    final extension = p.extension(originalName);
+    final stem = extension.isEmpty
+        ? originalName
+        : originalName.substring(0, originalName.length - extension.length);
+    var counter = 1;
+    while (true) {
+      final candidate = '$stem ($counter)$extension';
+      final candidatePath = p.join(destination.path, candidate);
+      if (!await File(candidatePath).exists() &&
+          !await Directory(candidatePath).exists()) {
+        return candidate;
+      }
+      counter++;
+    }
+  }
 
   Map<String, dynamic> _messageJson(TextMessage message) => <String, dynamic>{
         'id': message.id,

@@ -14,7 +14,41 @@ type Settings = {
   restoreLastPath: boolean;
   defaultPath: string;
   lastPath: string;
+  uploadConflictPolicy: UploadConflictPolicy;
   favoritePaths: string[];
+};
+
+type UploadConflictPolicy = 'ask' | 'overwrite' | 'rename' | 'skip';
+type UploadDecision = Exclude<UploadConflictPolicy, 'ask'>;
+type AppView = 'files' | 'gallery' | 'messages' | 'settings';
+type AppRoute = {
+  view: AppView;
+  path?: string;
+  albumId?: string;
+  albumName?: string;
+};
+
+type UploadConflict = {
+  index: number;
+  name: string;
+  isDirectory: boolean;
+  isDuplicate: boolean;
+};
+
+type TransferTask = {
+  id: number;
+  label: string;
+  detail: string;
+  loaded: number;
+  total: number;
+  status: 'running' | 'done' | 'error';
+};
+
+type ConflictSession = {
+  conflicts: UploadConflict[];
+  cursor: number;
+  decisions: Map<number, UploadDecision>;
+  resolve: (value: Map<number, UploadDecision> | null) => void;
 };
 
 type FileResponse = { path: string; parent: string | null; entries: FileEntry[]; skippedEntries?: number };
@@ -66,6 +100,15 @@ let galleryPhotos: GalleryPhoto[] = [];
 let galleryLoaded = false;
 let gallerySelected = new Set<number>();
 let galleryShowingAll = false;
+let currentView: AppView = 'files';
+let uploadConflictPolicy: UploadConflictPolicy = 'ask';
+let transferSequence = 0;
+let transferTasks: TransferTask[] = [];
+let historyIndex = 0;
+let maxHistoryIndex = 0;
+let routeApplying = false;
+let conflictSession: ConflictSession | null = null;
+let currentRoute: AppRoute = { view: 'files', path: '/' };
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -80,6 +123,8 @@ app.innerHTML = `
     <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M20 12a8 8 0 0 0-.1-1.2l2-1.5-2-3.4-2.5 1a8 8 0 0 0-2-1.2L15 3h-4l-.4 2.7a8 8 0 0 0-2 1.2l-2.5-1-2 3.4 2 1.5A8 8 0 0 0 6 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.5-1a8 8 0 0 0 2 1.2L11 21h4l.4-2.7a8 8 0 0 0 2-1.2l2.5 1 2-3.4-2-1.5A8 8 0 0 0 20 12Z"/></symbol>
     <symbol id="message" viewBox="0 0 24 24"><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 3v-3H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><path d="M7.5 10h9M7.5 13.5h6"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="arrow-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+    <symbol id="arrow-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
@@ -92,6 +137,7 @@ app.innerHTML = `
       <footer><button class="nav-item" data-view="settings">${icon('settings')}<span>系统配置</span></button><div class="online"><i></i>局域网服务在线</div></footer>
     </aside>
     <main class="workspace">
+      <div class="route-bar"><div class="route-buttons"><button class="icon-button" id="route-back" title="返回上一页">${icon('arrow-left')}</button><button class="icon-button" id="route-forward" title="前进到下一页">${icon('arrow-right')}</button></div><span id="route-location">文件浏览器</span></div>
       <section id="files-view" class="files-view">
         <header class="toolbar">
           <div id="breadcrumbs" class="breadcrumbs"></div>
@@ -133,6 +179,12 @@ app.innerHTML = `
             <label class="choice"><input type="radio" name="start-mode" value="default" /><span><strong>指定默认页面</strong><small>每次从固定目录开始</small></span></label>
           </fieldset>
           <label class="field"><span>默认目录</span><input id="default-path" placeholder="/Download" /></label>
+          <fieldset class="conflict-settings"><legend>上传文件重名时</legend>
+            <label class="choice"><input type="radio" name="upload-conflict-policy" value="ask" /><span><strong>每次询问</strong><small>逐个选择覆盖、自动重命名或跳过</small></span></label>
+            <label class="choice"><input type="radio" name="upload-conflict-policy" value="overwrite" /><span><strong>默认全部覆盖</strong><small>用新文件替换手机上的同名文件</small></span></label>
+            <label class="choice"><input type="radio" name="upload-conflict-policy" value="rename" /><span><strong>默认全部自动重命名</strong><small>保留原文件并生成“文件 (1)”名称</small></span></label>
+            <label class="choice"><input type="radio" name="upload-conflict-policy" value="skip" /><span><strong>默认全部跳过</strong><small>仅上传不存在同名项的文件</small></span></label>
+          </fieldset>
           <p class="note">服务端口请在手机 App 中修改，重启服务后生效。</p>
           <button class="button primary save-button" type="submit">保存配置</button>
         </form>
@@ -141,7 +193,9 @@ app.innerHTML = `
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
     <div id="gallery-selection-bar" class="selection-bar gallery-selection-bar" hidden><strong><span id="gallery-selected-count">0</span> 张照片已选择</strong><i></i><button class="button ghost" data-gallery-separate>${icon('download')}分次下载</button><button class="button primary" data-gallery-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-gallery-clear>${icon('close')}</button></div>
     <div id="folder-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-folder-dialog aria-label="关闭"></button><form id="folder-form" class="dialog-panel"><div class="dialog-icon">${icon('folder')}</div><div class="dialog-copy"><h2>新建文件夹</h2><p>文件夹将创建在当前目录 <strong id="folder-parent"></strong> 中。</p></div><label class="dialog-field"><span>文件夹名称</span><input id="folder-name" maxlength="120" autocomplete="off" placeholder="请输入名称" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-folder-dialog>取消</button><button class="button primary" id="create-folder-button" type="submit">创建</button></div></form></div>
+    <div id="conflict-dialog" class="dialog" hidden><button class="dialog-backdrop" data-conflict-cancel aria-label="取消上传"></button><div class="dialog-panel conflict-panel"><div class="dialog-icon conflict-icon">!</div><div class="dialog-copy"><h2>发现同名文件</h2><p><strong id="conflict-name"></strong> 已存在于当前目录。请选择本次处理方式。</p></div><div class="conflict-progress"><span id="conflict-position"></span><i><b id="conflict-progress-bar"></b></i></div><div class="conflict-actions"><button class="conflict-option" data-conflict-choice="overwrite"><strong>覆盖</strong><small>替换这个文件</small></button><button class="conflict-option" data-conflict-choice="rename"><strong>自动重命名</strong><small>保留两个文件</small></button><button class="conflict-option" data-conflict-choice="skip"><strong>跳过</strong><small>不上传这个文件</small></button></div><div class="conflict-all"><span>应用到剩余冲突</span><button data-conflict-all="overwrite">全部覆盖</button><button data-conflict-all="rename">全部自动重命名</button><button data-conflict-all="skip">全部跳过</button></div><div class="dialog-actions"><button class="button ghost" type="button" data-conflict-cancel>取消上传</button></div></div></div>
     <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
+    <aside id="transfer-panel" class="transfer-panel" hidden><header><div><strong>文件传输</strong><span id="transfer-summary"></span></div><button class="icon-button" data-clear-transfers>${icon('close')}</button></header><div id="transfer-list" class="transfer-list"></div></aside>
     <div id="toast" class="toast"></div>
   </div>`;
 
@@ -167,9 +221,14 @@ async function initialize() {
   try {
     const [status, settings] = await Promise.all([api<{ startPath: string }>('/api/status'), api<Settings>('/api/settings')]);
     favorites = settings.favoritePaths;
+    uploadConflictPolicy = settings.uploadConflictPolicy;
     renderFavorites();
     fillSettings(settings);
-    await Promise.all([loadDirectory(status.startPath), loadMessageHistory()]);
+    await loadMessageHistory();
+    const initialRoute = routeFromLocation(status.startPath);
+    await applyRoute(initialRoute);
+    history.replaceState({ route: initialRoute, index: 0 }, '', routeUrl(initialRoute));
+    updateRouteControls();
     startMessageSync();
   } catch (error) { showToast(messageOf(error), true); }
 }
@@ -243,7 +302,10 @@ function renderMessages() {
 }
 
 async function loadGalleryAlbums(force = false) {
-  if (galleryLoaded && !force) return;
+  if (galleryLoaded && !force) {
+    renderGalleryAlbums();
+    return;
+  }
   setGalleryLoading(true);
   try {
     const result = await api<{ albums: GalleryAlbum[] }>('/api/gallery/albums');
@@ -370,7 +432,7 @@ function renderEntries() {
     <tr><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
     <td><button class="file-name" data-open="${escapeHtml(entry.path)}"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
     <td class="muted">${formatDate(entry.modifiedAt)}</td><td class="muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</td>
-    <td class="row-actions">${entry.isImage ? `<button class="icon-button" data-preview="${escapeHtml(entry.path)}">◉</button>` : ''}${!entry.isDirectory ? `<a class="icon-button" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
+    <td class="row-actions">${entry.isImage ? `<button class="icon-button" data-preview="${escapeHtml(entry.path)}">◉</button>` : ''}${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
   fileGrid.innerHTML = entries.map((entry) => `
     <article class="grid-item ${selected.has(entry.path) ? 'selected' : ''}">
       <label class="grid-check"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></label>
@@ -379,7 +441,7 @@ function renderEntries() {
           ? `<img loading="lazy" src="/api/preview?path=${encodeURIComponent(entry.path)}" alt="${escapeHtml(entry.name)}" />`
           : `<span class="grid-placeholder ${entry.isDirectory ? 'folder' : ''}">${icon(entry.isDirectory ? 'folder' : 'file')}<small>${entry.isDirectory ? '目录' : extensionLabel(entry.name).replace(' 文件', '')}</small></span>`}
       </button>
-      <div class="grid-caption"><div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : `${formatBytes(entry.size)} · ${formatDate(entry.modifiedAt)}`}</small></div>${!entry.isDirectory ? `<a class="icon-button" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}</div>
+      <div class="grid-caption"><div><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : `${formatBytes(entry.size)} · ${formatDate(entry.modifiedAt)}`}</small></div>${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}</div>
     </article>`).join('');
   renderLayout();
   const all = document.querySelector<HTMLInputElement>('#select-all')!;
@@ -417,40 +479,70 @@ function renderSelection() {
 }
 
 async function uploadFiles(files: FileList | File[]) {
-  if (!files.length) return;
-  const form = new FormData();
-  Array.from(files).forEach((file) => form.append('files', file, file.name));
-  showToast(`正在上传 ${files.length} 个文件…`);
+  const fileArray = Array.from(files);
+  if (!fileArray.length) return;
+  let transferTask: TransferTask | null = null;
   try {
-    const result = await api<{ uploaded: string[] }>(`/api/upload?path=${encodeURIComponent(currentPath)}`, { method: 'POST', body: form });
-    showToast(`已上传 ${result.uploaded.length} 个文件`);
+    const preflight = await api<{ conflicts: UploadConflict[] }>('/api/upload/conflicts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: currentPath, names: fileArray.map((file) => file.name) }),
+    });
+    const decisions = await resolveUploadConflicts(preflight.conflicts);
+    if (decisions == null) return;
+    const groups: Record<UploadDecision, File[]> = { overwrite: [], rename: [], skip: [] };
+    fileArray.forEach((file, index) => groups[decisions.get(index) ?? 'overwrite'].push(file));
+    const uploadFiles = [...groups.overwrite, ...groups.rename];
+    if (!uploadFiles.length) {
+      showToast(`已跳过 ${groups.skip.length} 个同名文件`);
+      return;
+    }
+    const totalBytes = uploadFiles.reduce((total, file) => total + file.size, 0);
+    const task = createTransferTask(`上传 ${uploadFiles.length} 个文件`, currentPath, totalBytes);
+    transferTask = task;
+    let completedBytes = 0;
+    let uploadedCount = 0;
+    let serverSkipped = 0;
+    let renamedCount = 0;
+    for (const policy of ['overwrite', 'rename'] as UploadDecision[]) {
+      const group = groups[policy];
+      if (!group.length) continue;
+      const result = await uploadGroup(group, policy, task, completedBytes);
+      completedBytes += group.reduce((total, file) => total + file.size, 0);
+      uploadedCount += result.uploaded.length;
+      serverSkipped += result.skipped.length;
+      renamedCount += result.renamed.length;
+    }
+    finishTransferTask(task, `完成 · ${uploadedCount} 个已上传${renamedCount ? ` · ${renamedCount} 个已重命名` : ''}${groups.skip.length + serverSkipped ? ` · ${groups.skip.length + serverSkipped} 个已跳过` : ''}`);
+    showToast(`已上传 ${uploadedCount} 个文件`);
     await loadDirectory();
-  } catch (error) { showToast(messageOf(error), true); }
+  } catch (error) {
+    if (transferTask) failTransferTask(transferTask, messageOf(error));
+    showToast(messageOf(error), true);
+  }
 }
 
 async function downloadSelected(mode: 'separate' | 'zip') {
   try {
+    const paths = [...selected];
     if (mode === 'separate') {
       const result = await api<{ downloads: string[] }>('/api/download/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paths: [...selected], mode }),
+        body: JSON.stringify({ paths, mode }),
       });
-      result.downloads.forEach((url, index) => setTimeout(() => triggerDownload(url), index * 450));
-      showToast(`已开始 ${result.downloads.length} 个下载任务`);
+      for (let index = 0; index < result.downloads.length; index++) {
+        await downloadWithProgress(result.downloads[index], basename(paths[index]) || `文件-${index + 1}`, basename(paths[index]) || '下载文件');
+      }
+      showToast(`已下载 ${result.downloads.length} 个文件`);
       return;
     }
-    showToast('正在创建 ZIP 压缩包…');
-    const response = await fetch('/api/download/batch', {
+    await downloadWithProgress('/api/download/batch', `手机文件-${Date.now()}.zip`, '打包下载文件', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: [...selected], mode }),
+      body: JSON.stringify({ paths, mode }),
     });
-    if (!response.ok) throw new Error('压缩下载失败');
-    const url = URL.createObjectURL(await response.blob());
-    triggerDownload(url, `手机文件-${Date.now()}.zip`);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('ZIP 压缩包已开始下载');
+    showToast('ZIP 压缩包已下载');
   } catch (error) { showToast(messageOf(error), true); }
 }
 
@@ -462,27 +554,167 @@ async function downloadGallerySelected(mode: 'separate' | 'zip') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: [...gallerySelected], mode }),
       });
-      result.downloads.forEach((url, index) => setTimeout(() => triggerDownload(url), index * 450));
-      showToast(`已开始 ${result.downloads.length} 个照片下载任务`);
+      const ids = [...gallerySelected];
+      for (let index = 0; index < result.downloads.length; index++) {
+        const photo = galleryPhotos.find((item) => item.id === ids[index]);
+        await downloadWithProgress(result.downloads[index], photo?.name ?? `照片-${index + 1}.jpg`, photo?.name ?? '下载照片');
+      }
+      showToast(`已下载 ${result.downloads.length} 张照片`);
       return;
     }
-    showToast('正在打包选中的照片…');
-    const response = await fetch('/api/gallery/download/batch', {
+    await downloadWithProgress('/api/gallery/download/batch', `手机相册-${Date.now()}.zip`, '打包下载照片', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids: [...gallerySelected], mode }),
     });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({ error: '相册压缩下载失败' }));
-      throw new Error(payload.error || '相册压缩下载失败');
-    }
-    const url = URL.createObjectURL(await response.blob());
-    triggerDownload(url, `手机相册-${Date.now()}.zip`);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('相册 ZIP 已开始下载');
+    showToast('相册 ZIP 已下载');
   } catch (error) {
     showToast(messageOf(error), true);
   }
+}
+
+async function uploadGroup(
+  files: File[],
+  policy: UploadDecision,
+  task: TransferTask,
+  completedBytes: number,
+) {
+  const form = new FormData();
+  files.forEach((file) => form.append('files', file, file.name));
+  return new Promise<{ uploaded: string[]; skipped: string[]; renamed: Array<{ from: string; to: string }> }>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}&policy=${policy}`);
+    request.upload.onprogress = (event) => updateTransferTask(task, completedBytes + event.loaded, task.total);
+    request.onerror = () => reject(new Error('上传连接中断'));
+    request.onload = () => {
+      const payload = JSON.parse(request.responseText || '{}');
+      if (request.status >= 200 && request.status < 300) resolve(payload);
+      else reject(new Error(payload.error || '上传失败'));
+    };
+    request.send(form);
+  });
+}
+
+async function downloadWithProgress(url: string, filename: string, label: string, options?: RequestInit) {
+  const task = createTransferTask(label, filename, 0);
+  try {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open(options?.method ?? 'GET', url);
+      Object.entries(options?.headers ?? {}).forEach(([name, value]) => request.setRequestHeader(name, String(value)));
+      request.responseType = 'blob';
+      request.onprogress = (event) => updateTransferTask(task, event.loaded, event.lengthComputable ? event.total : 0);
+      request.onerror = () => reject(new Error('下载连接中断'));
+      request.onload = async () => {
+        if (request.status >= 200 && request.status < 300) resolve(request.response);
+        else {
+          const text = await request.response.text().catch(() => '');
+          let message = '下载失败';
+          try { message = JSON.parse(text)?.error || message; } catch (_) { /* 使用默认错误 */ }
+          reject(new Error(message));
+        }
+      };
+      request.send(options?.body as XMLHttpRequestBodyInit | null | undefined);
+    });
+    const objectUrl = URL.createObjectURL(blob);
+    triggerDownload(objectUrl, filename);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    finishTransferTask(task, `完成 · ${formatBytes(blob.size)}`);
+  } catch (error) {
+    failTransferTask(task, messageOf(error));
+    throw error;
+  }
+}
+
+function resolveUploadConflicts(conflicts: UploadConflict[]) {
+  if (!conflicts.length) return Promise.resolve(new Map<number, UploadDecision>());
+  if (uploadConflictPolicy !== 'ask') {
+    return Promise.resolve(new Map(conflicts.map((conflict) => [conflict.index, uploadConflictPolicy as UploadDecision])));
+  }
+  return new Promise<Map<number, UploadDecision> | null>((resolve) => {
+    conflictSession = { conflicts, cursor: 0, decisions: new Map(), resolve };
+    document.querySelector<HTMLDivElement>('#conflict-dialog')!.hidden = false;
+    renderConflictDialog();
+  });
+}
+
+function renderConflictDialog() {
+  if (!conflictSession) return;
+  const conflict = conflictSession.conflicts[conflictSession.cursor];
+  document.querySelector('#conflict-name')!.textContent = conflict.name;
+  document.querySelector('#conflict-position')!.textContent = `${conflictSession.cursor + 1} / ${conflictSession.conflicts.length}`;
+  document.querySelector<HTMLElement>('#conflict-progress-bar')!.style.width = `${((conflictSession.cursor + 1) / conflictSession.conflicts.length) * 100}%`;
+  const overwrite = document.querySelector<HTMLButtonElement>('[data-conflict-choice="overwrite"]')!;
+  overwrite.disabled = conflict.isDirectory;
+  overwrite.querySelector('small')!.textContent = conflict.isDirectory ? '同名文件夹无法覆盖' : '替换这个文件';
+}
+
+function chooseConflict(decision: UploadDecision, applyToAll: boolean) {
+  if (!conflictSession) return;
+  if (applyToAll) {
+    for (let index = conflictSession.cursor; index < conflictSession.conflicts.length; index++) {
+      conflictSession.decisions.set(conflictSession.conflicts[index].index, decision);
+    }
+    finishConflictSession(conflictSession.decisions);
+    return;
+  }
+  conflictSession.decisions.set(conflictSession.conflicts[conflictSession.cursor].index, decision);
+  conflictSession.cursor += 1;
+  if (conflictSession.cursor >= conflictSession.conflicts.length) finishConflictSession(conflictSession.decisions);
+  else renderConflictDialog();
+}
+
+function finishConflictSession(result: Map<number, UploadDecision> | null) {
+  const session = conflictSession;
+  conflictSession = null;
+  document.querySelector<HTMLDivElement>('#conflict-dialog')!.hidden = true;
+  session?.resolve(result);
+}
+
+function createTransferTask(label: string, detail: string, total: number) {
+  const task: TransferTask = {
+    id: ++transferSequence,
+    label,
+    detail,
+    loaded: 0,
+    total,
+    status: 'running',
+  };
+  transferTasks.unshift(task);
+  transferTasks = transferTasks.slice(0, 8);
+  renderTransfers();
+  return task;
+}
+
+function updateTransferTask(task: TransferTask, loaded: number, total: number) {
+  task.loaded = loaded;
+  if (total > 0) task.total = total;
+  renderTransfers();
+}
+
+function finishTransferTask(task: TransferTask, detail: string) {
+  task.status = 'done';
+  task.loaded = task.total || task.loaded;
+  task.detail = detail;
+  renderTransfers();
+}
+
+function failTransferTask(task: TransferTask, message: string) {
+  task.status = 'error';
+  task.detail = message;
+  renderTransfers();
+}
+
+function renderTransfers() {
+  const panel = document.querySelector<HTMLElement>('#transfer-panel')!;
+  panel.hidden = transferTasks.length === 0;
+  const running = transferTasks.filter((task) => task.status === 'running').length;
+  document.querySelector('#transfer-summary')!.textContent = running ? `${running} 个任务进行中` : '传输已完成';
+  document.querySelector('#transfer-list')!.innerHTML = transferTasks.map((task) => {
+    const percent = task.total > 0 ? Math.min(100, Math.round(task.loaded / task.total * 100)) : 0;
+    const progress = task.total > 0 ? `${percent}%` : task.status === 'running' ? '传输中' : '';
+    return `<article class="transfer-item ${task.status}"><div><strong>${escapeHtml(task.label)}</strong><span>${escapeHtml(task.detail)}</span></div><em>${progress}</em><i class="transfer-track ${task.total > 0 ? '' : 'indeterminate'}"><b style="width:${percent}%"></b></i></article>`;
+  }).join('');
 }
 
 function triggerDownload(url: string, name?: string) {
@@ -523,6 +755,8 @@ function fillSettings(settings: Settings) {
   const mode = settings.restoreLastPath ? 'last' : 'default';
   document.querySelector<HTMLInputElement>(`input[name="start-mode"][value="${mode}"]`)!.checked = true;
   document.querySelector<HTMLInputElement>('#default-path')!.value = settings.defaultPath;
+  uploadConflictPolicy = settings.uploadConflictPolicy || 'ask';
+  document.querySelector<HTMLInputElement>(`input[name="upload-conflict-policy"][value="${uploadConflictPolicy}"]`)!.checked = true;
   toggleDefaultPath();
 }
 
@@ -531,7 +765,8 @@ function toggleDefaultPath() {
   document.querySelector<HTMLInputElement>('#default-path')!.disabled = useLast;
 }
 
-function switchView(view: 'files' | 'gallery' | 'messages' | 'settings') {
+function showView(view: AppView) {
+  currentView = view;
   document.querySelector<HTMLElement>('#files-view')!.hidden = view !== 'files';
   document.querySelector<HTMLElement>('#gallery-view')!.hidden = view !== 'gallery';
   document.querySelector<HTMLElement>('#messages-view')!.hidden = view !== 'messages';
@@ -539,25 +774,98 @@ function switchView(view: 'files' | 'gallery' | 'messages' | 'settings') {
   document.querySelector<HTMLDivElement>('#selection-bar')!.hidden = view !== 'files' || selected.size === 0;
   document.querySelector<HTMLDivElement>('#gallery-selection-bar')!.hidden = view !== 'gallery' || gallerySelected.size === 0;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
-  if (view === 'settings') openSettings().catch((error) => showToast(messageOf(error), true));
   if (view === 'messages') renderMessages();
-  if (view === 'gallery') loadGalleryAlbums();
+  updateRouteLocation();
+}
+
+function routeFromLocation(startPath: string): AppRoute {
+  const url = new URL(window.location.href);
+  if (url.pathname === '/gallery/album') {
+    return {
+      view: 'gallery',
+      albumId: url.searchParams.get('id') ?? '',
+      albumName: url.searchParams.get('name') ?? '相册',
+    };
+  }
+  if (url.pathname === '/gallery') return { view: 'gallery' };
+  if (url.pathname === '/messages') return { view: 'messages' };
+  if (url.pathname === '/settings') return { view: 'settings' };
+  if (url.pathname === '/files') {
+    return { view: 'files', path: url.searchParams.get('path') ?? startPath };
+  }
+  return { view: 'files', path: startPath };
+}
+
+function routeUrl(route: AppRoute) {
+  if (route.view === 'files') return `/files?path=${encodeURIComponent(route.path ?? '/')}`;
+  if (route.view === 'gallery' && route.albumId != null) {
+    return `/gallery/album?id=${encodeURIComponent(route.albumId)}&name=${encodeURIComponent(route.albumName ?? '相册')}`;
+  }
+  return `/${route.view}`;
+}
+
+async function applyRoute(route: AppRoute) {
+  routeApplying = true;
+  try {
+    currentRoute = route;
+    showView(route.view);
+    if (route.view === 'files') await loadDirectory(route.path ?? '/');
+    if (route.view === 'gallery') {
+      if (route.albumId != null) await loadGalleryPhotos(route.albumId, route.albumName ?? '相册');
+      else await loadGalleryAlbums();
+    }
+    if (route.view === 'settings') await openSettings();
+    updateRouteLocation();
+  } finally {
+    routeApplying = false;
+  }
+}
+
+async function navigate(route: AppRoute, replace = false) {
+  if (routeApplying) return;
+  try {
+    await applyRoute(route);
+    if (replace) {
+      history.replaceState({ route, index: historyIndex }, '', routeUrl(route));
+    } else {
+      historyIndex += 1;
+      maxHistoryIndex = historyIndex;
+      history.pushState({ route, index: historyIndex }, '', routeUrl(route));
+    }
+    updateRouteControls();
+  } catch (error) {
+    showToast(messageOf(error), true);
+  }
+}
+
+function updateRouteControls() {
+  document.querySelector<HTMLButtonElement>('#route-back')!.disabled = historyIndex <= 0;
+  document.querySelector<HTMLButtonElement>('#route-forward')!.disabled = historyIndex >= maxHistoryIndex;
+}
+
+function updateRouteLocation() {
+  const label = currentView === 'files'
+    ? currentPath
+    : currentView === 'gallery'
+      ? (galleryShowingAll ? '相册 / 全部图片' : document.querySelector('#gallery-title')?.textContent ?? '手机相册')
+      : currentView === 'messages' ? '文本消息' : '系统配置';
+  document.querySelector('#route-location')!.textContent = label;
 }
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const viewButton = target.closest<HTMLElement>('[data-view]');
-  if (viewButton) switchView(viewButton.dataset.view as 'files' | 'gallery' | 'messages' | 'settings');
+  if (viewButton) void navigate({ view: viewButton.dataset.view as AppView, path: currentPath });
   const pathButton = target.closest<HTMLElement>('[data-path]');
-  if (pathButton) loadDirectory(pathButton.dataset.path);
+  if (pathButton) void navigate({ view: 'files', path: pathButton.dataset.path });
   const favorite = target.closest<HTMLElement>('[data-favorite]');
-  if (favorite && Date.now() - favoriteDragEndedAt > 250) { switchView('files'); loadDirectory(favorite.dataset.favorite); }
+  if (favorite && Date.now() - favoriteDragEndedAt > 250) void navigate({ view: 'files', path: favorite.dataset.favorite });
   const remove = target.closest<HTMLElement>('[data-remove]');
   if (remove) removeFavorite(remove.dataset.remove!);
   const open = target.closest<HTMLElement>('[data-open]');
   if (open) {
     const entry = entries.find((item) => item.path === open.dataset.open);
-    if (entry?.isDirectory) loadDirectory(entry.path);
+    if (entry?.isDirectory) void navigate({ view: 'files', path: entry.path });
     else if (entry?.isImage) showPreview(entry);
   }
   const preview = target.closest<HTMLElement>('[data-preview]');
@@ -566,11 +874,27 @@ document.addEventListener('click', (event) => {
     if (entry) showPreview(entry);
   }
   const album = target.closest<HTMLElement>('[data-album-id]');
-  if (album) loadGalleryPhotos(album.dataset.albumId!, album.dataset.albumName!);
+  if (album) void navigate({ view: 'gallery', albumId: album.dataset.albumId!, albumName: album.dataset.albumName! });
   const galleryPhoto = target.closest<HTMLElement>('[data-gallery-photo]');
   if (galleryPhoto) showGalleryPreview(Number(galleryPhoto.dataset.galleryPhoto), galleryPhoto.dataset.galleryName!);
   const galleryDay = target.closest<HTMLElement>('[data-select-gallery-day]');
   if (galleryDay) toggleGalleryDay(galleryDay.dataset.selectGalleryDay!);
+  const directDownload = target.closest<HTMLElement>('[data-download]');
+  if (directDownload) {
+    event.preventDefault();
+    const path = directDownload.dataset.download!;
+    void downloadWithProgress(`/api/download?path=${encodeURIComponent(path)}`, basename(path), basename(path))
+      .catch((error) => showToast(messageOf(error), true));
+  }
+  const conflictChoice = target.closest<HTMLButtonElement>('[data-conflict-choice]');
+  if (conflictChoice && !conflictChoice.disabled) chooseConflict(conflictChoice.dataset.conflictChoice as UploadDecision, false);
+  const conflictAll = target.closest<HTMLButtonElement>('[data-conflict-all]');
+  if (conflictAll) chooseConflict(conflictAll.dataset.conflictAll as UploadDecision, true);
+  if (target.closest('[data-conflict-cancel]')) finishConflictSession(null);
+  if (target.closest('[data-clear-transfers]')) {
+    transferTasks = transferTasks.filter((task) => task.status === 'running');
+    renderTransfers();
+  }
   if (target.closest('[data-upload]')) uploadInput.click();
   if (target.closest('[data-new-folder]')) openFolderDialog();
   if (target.closest('[data-close-folder-dialog]')) closeFolderDialog();
@@ -586,7 +910,7 @@ document.addEventListener('click', (event) => {
   }
   if (target.closest('[data-clear]')) { selected.clear(); renderEntries(); renderSelection(); }
   if (target.closest('[data-close-preview]')) closePreview();
-  if (target.closest('[data-root]')) { switchView('files'); loadDirectory('/'); }
+  if (target.closest('[data-root]')) void navigate({ view: 'files', path: '/' });
   if (target.closest('#sort-trigger')) {
     const menu = document.querySelector<HTMLDivElement>('#sort-menu')!;
     menu.hidden = !menu.hidden;
@@ -597,10 +921,24 @@ document.addEventListener('click', (event) => {
   if (!target.closest('#sort-select')) closeSortMenu();
 });
 
-document.querySelector('#gallery-back')!.addEventListener('click', renderGalleryAlbums);
+document.querySelector('#gallery-back')!.addEventListener('click', () => void navigate({ view: 'gallery' }));
 document.querySelector('#refresh-gallery')!.addEventListener('click', () => {
-  galleryLoaded = false;
-  loadGalleryAlbums(true);
+  if (currentRoute.albumId != null) void loadGalleryPhotos(currentRoute.albumId, currentRoute.albumName ?? '相册');
+  else {
+    galleryLoaded = false;
+    void loadGalleryAlbums(true);
+  }
+});
+document.querySelector('#route-back')!.addEventListener('click', () => history.back());
+document.querySelector('#route-forward')!.addEventListener('click', () => history.forward());
+window.addEventListener('popstate', (event) => {
+  const previousIndex = historyIndex;
+  const state = event.state as { route?: AppRoute; index?: number } | null;
+  const route = state?.route ?? routeFromLocation(currentPath);
+  historyIndex = state?.index ?? 0;
+  maxHistoryIndex = Math.max(maxHistoryIndex, previousIndex, historyIndex);
+  updateRouteControls();
+  void applyRoute(route).catch((error) => showToast(messageOf(error), true));
 });
 document.querySelector('#gallery-select-all')!.addEventListener('click', () => {
   gallerySelected = gallerySelected.size === galleryPhotos.length
@@ -746,12 +1084,14 @@ document.querySelector<HTMLFormElement>('#settings-form')!.addEventListener('sub
   event.preventDefault();
   const restoreLastPath = document.querySelector<HTMLInputElement>('input[name="start-mode"]:checked')?.value === 'last';
   const defaultPath = document.querySelector<HTMLInputElement>('#default-path')!.value.trim() || '/';
+  const conflictPolicy = document.querySelector<HTMLInputElement>('input[name="upload-conflict-policy"]:checked')?.value as UploadConflictPolicy;
   try {
-    await api<Settings>('/api/settings', {
+    const settings = await api<Settings>('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ restoreLastPath, defaultPath }),
+      body: JSON.stringify({ restoreLastPath, defaultPath, uploadConflictPolicy: conflictPolicy }),
     });
+    uploadConflictPolicy = settings.uploadConflictPolicy;
     showToast('配置已保存');
   } catch (error) { showToast(messageOf(error), true); }
 });

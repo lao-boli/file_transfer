@@ -17,6 +17,11 @@ subprojects {
             extensions.configure<com.android.build.api.dsl.LibraryExtension> {
                 namespace = "dev.isar.isar_flutter_libs"
             }
+            extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+                finalizeDsl { libraryExtension ->
+                    libraryExtension.compileSdk = 35
+                }
+            }
         }
     }
 }

@@ -9,6 +9,10 @@ class SettingsRepository {
   Future<AppSettings> load() async {
     final settings = await _isar.appSettings.get(0);
     if (settings != null) {
+      if (!uploadConflictPolicies.contains(settings.uploadConflictPolicy)) {
+        settings.uploadConflictPolicy = uploadConflictAsk;
+        await save(settings);
+      }
       return settings;
     }
     final initial = AppSettings();
@@ -25,6 +29,7 @@ class SettingsRepository {
     bool? restoreLastPath,
     String? defaultPath,
     String? lastPath,
+    String? uploadConflictPolicy,
     List<String>? favoritePaths,
   }) async {
     final settings = await load();
@@ -32,6 +37,16 @@ class SettingsRepository {
     if (restoreLastPath != null) settings.restoreLastPath = restoreLastPath;
     if (defaultPath != null) settings.defaultPath = defaultPath;
     if (lastPath != null) settings.lastPath = lastPath;
+    if (uploadConflictPolicy != null) {
+      if (!uploadConflictPolicies.contains(uploadConflictPolicy)) {
+        throw ArgumentError.value(
+          uploadConflictPolicy,
+          'uploadConflictPolicy',
+          '无效的文件重名处理方式',
+        );
+      }
+      settings.uploadConflictPolicy = uploadConflictPolicy;
+    }
     if (favoritePaths != null) settings.favoritePaths = favoritePaths;
     await save(settings);
     return settings;
