@@ -159,9 +159,11 @@ app.innerHTML = `
     <symbol id="cut" viewBox="0 0 24 24"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="m9 8 10 10M9 16 19 6"/></symbol>
     <symbol id="trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></symbol>
     <symbol id="paste" viewBox="0 0 24 24"><path d="M9 5h6M9 3.5h6v3H9z"/><path d="M7 5H5v16h14V5h-2M9 12h6M12 9l3 3-3 3"/></symbol>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
+      <button class="mobile-drawer-close icon-button" data-close-mobile-drawer aria-label="关闭菜单">${icon('close')}</button>
       <button class="brand" data-root><span class="brand-mark">${icon('folder')}</span><span><strong>文件站</strong><small>LOCAL TRANSFER</small></span></button>
       <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="gallery">${icon('image')}<span>手机相册</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button></nav>
       <section class="side-section">
@@ -170,8 +172,9 @@ app.innerHTML = `
       </section>
       <footer><button class="nav-item" data-view="settings">${icon('settings')}<span>系统配置</span></button><div class="online"><i></i>局域网服务在线</div></footer>
     </aside>
+    <button class="mobile-drawer-backdrop" data-close-mobile-drawer aria-label="关闭菜单" hidden></button>
     <main class="workspace">
-      <div class="route-bar"><div class="route-buttons"><button class="icon-button" id="route-back" title="返回上一页">${icon('arrow-left')}</button><button class="icon-button" id="route-forward" title="前进到下一页">${icon('arrow-right')}</button></div><span id="route-location">文件浏览器</span></div>
+      <div class="route-bar"><button class="mobile-menu-button icon-button" data-mobile-menu aria-label="打开菜单" aria-expanded="false">${icon('menu')}</button><div class="route-buttons"><button class="icon-button" id="route-back" title="返回上一页">${icon('arrow-left')}</button><button class="icon-button" id="route-forward" title="前进到下一页">${icon('arrow-right')}</button></div><span id="route-location">文件浏览器</span></div>
       <section id="files-view" class="files-view">
         <header class="toolbar">
           <div id="breadcrumbs" class="breadcrumbs"></div>
@@ -1154,6 +1157,19 @@ function updateRouteLocation() {
   document.querySelector('#route-location')!.textContent = label;
 }
 
+function setMobileDrawer(open: boolean) {
+  const sidebar = document.querySelector<HTMLElement>('.sidebar')!;
+  const backdrop = document.querySelector<HTMLButtonElement>('.mobile-drawer-backdrop')!;
+  const trigger = document.querySelector<HTMLButtonElement>('[data-mobile-menu]')!;
+  sidebar.classList.toggle('open', open);
+  backdrop.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+}
+
+function closeMobileDrawer() {
+  setMobileDrawer(false);
+}
+
 document.addEventListener('contextmenu', (event) => {
   const item = (event.target as HTMLElement).closest<HTMLElement>('[data-entry-path]');
   if (!item || currentView !== 'files') {
@@ -1166,6 +1182,15 @@ document.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest('[data-mobile-menu]')) {
+    const sidebar = document.querySelector<HTMLElement>('.sidebar')!;
+    setMobileDrawer(!sidebar.classList.contains('open'));
+    return;
+  }
+  if (target.closest('[data-close-mobile-drawer]')) {
+    closeMobileDrawer();
+    return;
+  }
   const contextAction = target.closest<HTMLButtonElement>('[data-context-action]');
   if (contextAction && !contextAction.disabled) {
     handleContextAction(contextAction.dataset.contextAction!);
@@ -1201,11 +1226,17 @@ document.addEventListener('click', (event) => {
     return;
   }
   const viewButton = target.closest<HTMLElement>('[data-view]');
-  if (viewButton) void navigate({ view: viewButton.dataset.view as AppView, path: currentPath });
+  if (viewButton) {
+    closeMobileDrawer();
+    void navigate({ view: viewButton.dataset.view as AppView, path: currentPath });
+  }
   const pathButton = target.closest<HTMLElement>('[data-path]');
   if (pathButton) void navigate({ view: 'files', path: pathButton.dataset.path });
   const favorite = target.closest<HTMLElement>('[data-favorite]');
-  if (favorite && Date.now() - favoriteDragEndedAt > 250) void navigate({ view: 'files', path: favorite.dataset.favorite });
+  if (favorite && Date.now() - favoriteDragEndedAt > 250) {
+    closeMobileDrawer();
+    void navigate({ view: 'files', path: favorite.dataset.favorite });
+  }
   const remove = target.closest<HTMLElement>('[data-remove]');
   if (remove) removeFavorite(remove.dataset.remove!);
   const album = target.closest<HTMLElement>('[data-album-id]');
@@ -1257,7 +1288,10 @@ document.addEventListener('click', (event) => {
   if (target.closest('[data-preview-previous]')) navigatePreview(-1);
   if (target.closest('[data-preview-next]')) navigatePreview(1);
   if (target.closest('[data-close-preview]')) closePreview();
-  if (target.closest('[data-root]')) void navigate({ view: 'files', path: '/' });
+  if (target.closest('[data-root]')) {
+    closeMobileDrawer();
+    void navigate({ view: 'files', path: '/' });
+  }
   if (target.closest('#sort-trigger')) {
     const menu = document.querySelector<HTMLDivElement>('#sort-menu')!;
     menu.hidden = !menu.hidden;
@@ -1277,7 +1311,10 @@ document.addEventListener('dblclick', (event) => {
   if (entry) openEntry(entry);
 });
 
-window.addEventListener('resize', closeContextMenu);
+window.addEventListener('resize', () => {
+  closeContextMenu();
+  if (window.innerWidth > 560) closeMobileDrawer();
+});
 window.addEventListener('blur', closeContextMenu);
 document.addEventListener('scroll', closeContextMenu, true);
 document.addEventListener('keydown', (event) => {
@@ -1288,6 +1325,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    closeMobileDrawer();
     closeContextMenu();
     closeRenameDialog();
     closeDeleteDialog();

@@ -54,6 +54,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .workspace { display: grid; min-width: 0; height: 100vh; grid-template-rows: 52px minmax(0,1fr); overflow: hidden; background: #fff; }
 .route-bar { display: flex; z-index: 4; align-items: center; gap: 13px; padding: 8px 28px; border-bottom: 1px solid var(--line); color: #65736c; background: rgba(250,252,250,.94); backdrop-filter: blur(12px); }
 .route-buttons { display: flex; gap: 3px; }
+.mobile-menu-button, .mobile-drawer-close, .mobile-drawer-backdrop { display: none; }
 .route-buttons .icon-button { width: 32px; height: 32px; }
 .route-buttons .icon-button:disabled { color: #bac3be; background: transparent; cursor: default; transform: none; }
 .route-bar > span { min-width: 0; overflow: hidden; color: #738078; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -389,13 +390,26 @@ tr:hover .row-actions .icon-button { opacity: 1; }
 
 @media (max-width: 560px) {
   .shell { display: block; }
-  .sidebar { position: fixed; z-index: 10; right: 0; bottom: 0; left: 0; height: 58px; flex-direction: row; align-items: center; padding: 7px 12px; border-top: 1px solid var(--line); border-right: 0; }
-  .brand, .side-section, .online { display: none; }
-  .sidebar nav, .sidebar footer { flex: 1; padding: 0; border: 0; }
-  .sidebar nav { flex: 3; flex-direction: row; gap: 3px; }
-  .nav-item { height: 44px; }
-  .workspace { height: calc(100vh - 58px); grid-template-rows: 46px minmax(0,1fr); }
-  .route-bar { padding: 6px 14px; }
+  .sidebar { position: fixed; z-index: 80; top: 0; bottom: 0; left: 0; display: flex; width: min(84vw, 320px); height: 100dvh; flex-direction: column; align-items: stretch; padding: 24px 18px 18px; border-top: 0; border-right: 1px solid rgba(31,54,44,.13); background: rgba(244,248,244,.98); box-shadow: 20px 0 54px rgba(24,48,36,.2); transform: translateX(-104%); transition: transform .24s cubic-bezier(.2,.8,.2,1); backdrop-filter: blur(18px); }
+  .sidebar.open { transform: translateX(0); }
+  .mobile-drawer-close { position: absolute; z-index: 2; top: 16px; right: 14px; display: inline-grid; }
+  .mobile-drawer-backdrop { position: fixed; z-index: 79; inset: 0; display: block; padding: 0; border: 0; background: rgba(13,24,19,.38); backdrop-filter: blur(3px); animation: drawer-backdrop-in .2s both; }
+  .brand { display: flex; justify-content: flex-start; gap: 12px; padding: 0 42px 26px 6px; }
+  .brand > span:last-child { display: block; }
+  .side-section { display: block; flex: 1; min-height: 0; padding-top: 20px; overflow: auto; }
+  .online { display: flex; }
+  .sidebar nav { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+  .sidebar footer { flex: 0 0 auto; padding-top: 14px; border-top: 1px solid var(--line); }
+  .nav-item { height: auto; min-height: 46px; justify-content: flex-start; gap: 13px; padding: 11px 13px; font-size: 14px; }
+  .nav-item span { display: inline; }
+  .nav-item svg { width: 20px; height: 20px; }
+  .side-title { padding-top: 2px; font-size: 11px; }
+  .favorite > button[data-favorite] { padding-block: 11px; font-size: 13px; }
+  .favorite-handle { opacity: .72; }
+  .favorite > button:last-child { opacity: .7; }
+  .workspace { height: 100dvh; grid-template-rows: 46px minmax(0,1fr); }
+  .route-bar { padding: 6px 14px 6px 8px; gap: 7px; }
+  .mobile-menu-button { display: inline-grid; flex: 0 0 auto; }
   .transfer-panel { top: 56px; right: 10px; }
   .toolbar-actions .button span { display: none; }
   .toolbar-actions .button .button-plus { display: inline; }
@@ -406,8 +420,8 @@ tr:hover .row-actions .icon-button { opacity: 1; }
   th:nth-child(4), td:nth-child(4), .file-name small { display: none; }
   th:last-child { width: 62px; }
   .row-actions .icon-button { display: none; }
-  .selection-bar { right: 10px; bottom: 68px; left: 10px; }
-  .clipboard-bar { right: 10px; bottom: 68px; left: 10px; grid-template-columns: 36px minmax(0,1fr) 40px; }
+  .selection-bar { right: 10px; bottom: 10px; left: 10px; }
+  .clipboard-bar { right: 10px; bottom: 10px; left: 10px; grid-template-columns: 36px minmax(0,1fr) 40px; }
   .clipboard-bar .button { width: 40px; padding: 0; }
   .clipboard-bar .button svg { width: 17px; }
   .clipboard-bar .button { font-size: 0; }
@@ -436,3 +450,4 @@ tr:hover .row-actions .icon-button { opacity: 1; }
 
 @keyframes context-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes clipboard-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes drawer-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
