@@ -228,6 +228,7 @@ app.innerHTML = `
         </form>
       </section>
     </main>
+    <nav class="mobile-bottom-bar" aria-label="移动端操作栏"><button class="mobile-bottom-action" data-mobile-menu aria-label="打开菜单" aria-expanded="false">${icon('menu')}<span>菜单</span></button></nav>
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
     <div id="gallery-selection-bar" class="selection-bar gallery-selection-bar" hidden><strong><span id="gallery-selected-count">0</span> 张照片已选择</strong><i></i><button class="button ghost" data-gallery-separate>${icon('download')}分次下载</button><button class="button primary" data-gallery-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-gallery-clear>${icon('close')}</button></div>
     <div id="clipboard-bar" class="clipboard-bar" hidden><span class="clipboard-icon">${icon('copy')}</span><div><strong id="clipboard-title"></strong><small id="clipboard-detail"></small></div><button class="button primary" data-paste-clipboard>${icon('paste')}粘贴到当前目录</button><button class="icon-button" data-clear-clipboard title="取消">${icon('close')}</button></div>
@@ -1160,10 +1161,12 @@ function updateRouteLocation() {
 function setMobileDrawer(open: boolean) {
   const sidebar = document.querySelector<HTMLElement>('.sidebar')!;
   const backdrop = document.querySelector<HTMLButtonElement>('.mobile-drawer-backdrop')!;
-  const trigger = document.querySelector<HTMLButtonElement>('[data-mobile-menu]')!;
   sidebar.classList.toggle('open', open);
   backdrop.hidden = !open;
-  trigger.setAttribute('aria-expanded', String(open));
+  document.querySelectorAll<HTMLButtonElement>('[data-mobile-menu]').forEach((trigger) => {
+    trigger.setAttribute('aria-expanded', String(open));
+    trigger.classList.toggle('active', open);
+  });
 }
 
 function closeMobileDrawer() {
