@@ -22,6 +22,7 @@ type Settings = {
 type UploadConflictPolicy = 'ask' | 'overwrite' | 'rename' | 'skip';
 type UploadDecision = Exclude<UploadConflictPolicy, 'ask'>;
 type AppView = 'files' | 'gallery' | 'messages' | 'settings';
+type MobileSelectionMode = 'normal' | 'free' | 'range';
 type AppRoute = {
   view: AppView;
   path?: string;
@@ -96,6 +97,8 @@ let entries: FileEntry[] = [];
 let favorites: string[] = [];
 let selected = new Set<string>();
 let selectionAnchorPath: string | null = null;
+let mobileSelectionMode: MobileSelectionMode = 'normal';
+let mobileRangeStartPath: string | null = null;
 let search = '';
 const savedSort = localStorage.getItem('file-sort');
 let sort = savedSort === 'modified' || savedSort === 'size' ? savedSort : 'name';
@@ -160,6 +163,8 @@ app.innerHTML = `
     <symbol id="trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></symbol>
     <symbol id="paste" viewBox="0 0 24 24"><path d="M9 5h6M9 3.5h6v3H9z"/><path d="M7 5H5v16h14V5h-2M9 12h6M12 9l3 3-3 3"/></symbol>
     <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="select-free" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="m14.5 17 2 2 4-5"/></symbol>
+    <symbol id="select-range" viewBox="0 0 24 24"><path d="M5 8V5h14v3M5 16v3h14v-3"/><circle cx="7" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/><path d="M9.5 12h5"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
@@ -228,7 +233,16 @@ app.innerHTML = `
         </form>
       </section>
     </main>
-    <nav class="mobile-bottom-bar" aria-label="移动端操作栏"><button class="mobile-bottom-action" data-mobile-menu aria-label="打开菜单" aria-expanded="false">${icon('menu')}<span>菜单</span></button></nav>
+    <nav class="mobile-bottom-bar" aria-label="移动端操作栏">
+      <div class="mobile-selection-control">
+        <div class="mobile-selection-popup" id="mobile-selection-popup" role="menu" aria-label="选择多选模式" hidden>
+          <button data-mobile-selection="free" role="menuitem" aria-pressed="false">${icon('select-free')}<span><strong>自由多选</strong><small>逐个添加或取消项目</small></span><i></i></button>
+          <button data-mobile-selection="range" role="menuitem" aria-pressed="false">${icon('select-range')}<span><strong>区间多选</strong><small>依次选择起点和终点</small></span><i></i></button>
+        </div>
+        <button class="mobile-bottom-action" data-mobile-selection-trigger aria-label="选择多选模式" aria-expanded="false">${icon('select-free')}<span>多选</span></button>
+      </div>
+      <button class="mobile-bottom-action" data-mobile-menu aria-label="打开菜单" aria-expanded="false">${icon('menu')}<span>菜单</span></button>
+    </nav>
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
     <div id="gallery-selection-bar" class="selection-bar gallery-selection-bar" hidden><strong><span id="gallery-selected-count">0</span> 张照片已选择</strong><i></i><button class="button ghost" data-gallery-separate>${icon('download')}分次下载</button><button class="button primary" data-gallery-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-gallery-clear>${icon('close')}</button></div>
     <div id="clipboard-bar" class="clipboard-bar" hidden><span class="clipboard-icon">${icon('copy')}</span><div><strong id="clipboard-title"></strong><small id="clipboard-detail"></small></div><button class="button primary" data-paste-clipboard>${icon('paste')}粘贴到当前目录</button><button class="icon-button" data-clear-clipboard title="取消">${icon('close')}</button></div>
@@ -338,7 +352,9 @@ async function loadDirectory(path = currentPath) {
   fileList.innerHTML = '';
   selected.clear();
   selectionAnchorPath = null;
+  mobileRangeStartPath = null;
   renderSelection();
+  syncMobileSelectionControls();
   try {
     const params = new URLSearchParams({ path, search, sort, order });
     const data = await api<FileResponse>(`/api/files?${params}`);
@@ -530,12 +546,12 @@ function renderEntries() {
   document.querySelector('#entry-count')!.textContent = `${entries.length} 个项目 · 当前目录内搜索${skippedEntries ? ` · ${skippedEntries} 个不可读项目已隐藏` : ''}`;
   emptyState.hidden = entries.length !== 0;
   fileList.innerHTML = entries.map((entry) => `
-    <tr data-entry-path="${escapeHtml(entry.path)}" class="${selected.has(entry.path) ? 'selected' : ''}"><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
+    <tr data-entry-path="${escapeHtml(entry.path)}" class="${selected.has(entry.path) ? 'selected' : ''} ${mobileRangeStartPath === entry.path ? 'range-anchor' : ''}"><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
     <td><button class="file-name"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
     <td class="muted">${formatDate(entry.modifiedAt)}</td><td class="muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</td>
     <td class="row-actions">${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
   fileGrid.innerHTML = entries.map((entry) => `
-    <article data-entry-path="${escapeHtml(entry.path)}" class="grid-item ${selected.has(entry.path) ? 'selected' : ''}">
+    <article data-entry-path="${escapeHtml(entry.path)}" class="grid-item ${selected.has(entry.path) ? 'selected' : ''} ${mobileRangeStartPath === entry.path ? 'range-anchor' : ''}">
       <label class="grid-check"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></label>
       <button class="grid-preview">
         ${entry.isImage
@@ -580,11 +596,102 @@ function renderSelection() {
   document.querySelector('#selected-count')!.textContent = String(selected.size);
 }
 
+function isMobileViewport() {
+  return window.matchMedia('(max-width: 560px)').matches;
+}
+
+function syncMobileSelectionControls() {
+  const trigger = document.querySelector<HTMLButtonElement>('[data-mobile-selection-trigger]')!;
+  trigger.hidden = currentView !== 'files';
+  trigger.classList.toggle('active', mobileSelectionMode !== 'normal');
+  const triggerLabel = trigger.querySelector('span');
+  if (triggerLabel) {
+    triggerLabel.textContent = mobileSelectionMode === 'free'
+      ? '自由多选'
+      : mobileSelectionMode === 'range'
+        ? mobileRangeStartPath == null ? '区间多选' : '选择终点'
+        : '多选';
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-mobile-selection]').forEach((button) => {
+    const mode = button.dataset.mobileSelection as Exclude<MobileSelectionMode, 'normal'>;
+    const active = currentView === 'files' && mobileSelectionMode === mode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  if (currentView !== 'files') setMobileSelectionPopup(false);
+}
+
+function setMobileSelectionPopup(open: boolean) {
+  const popup = document.querySelector<HTMLDivElement>('#mobile-selection-popup')!;
+  const trigger = document.querySelector<HTMLButtonElement>('[data-mobile-selection-trigger]')!;
+  popup.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  trigger.classList.toggle('popup-open', open);
+}
+
+function setMobileSelectionMode(mode: Exclude<MobileSelectionMode, 'normal'>) {
+  mobileSelectionMode = mobileSelectionMode === mode ? 'normal' : mode;
+  mobileRangeStartPath = null;
+  selectionAnchorPath = null;
+  setMobileSelectionPopup(false);
+  updateFileSelectionVisuals();
+  syncMobileSelectionControls();
+}
+
+function selectEntry(path: string, event: MouseEvent) {
+  if (isMobileViewport() && mobileSelectionMode === 'free') {
+    selected.has(path) ? selected.delete(path) : selected.add(path);
+    selectionAnchorPath = path;
+    return;
+  }
+  if (isMobileViewport() && mobileSelectionMode === 'range') {
+    if (mobileRangeStartPath == null) {
+      mobileRangeStartPath = path;
+      selected.add(path);
+      selectionAnchorPath = path;
+      syncMobileSelectionControls();
+      return;
+    }
+    const anchorIndex = entries.findIndex((entry) => entry.path === mobileRangeStartPath);
+    const targetIndex = entries.findIndex((entry) => entry.path === path);
+    if (anchorIndex >= 0 && targetIndex >= 0) {
+      const rangeStart = Math.min(anchorIndex, targetIndex);
+      const rangeEnd = Math.max(anchorIndex, targetIndex);
+      entries.slice(rangeStart, rangeEnd + 1).forEach((entry) => selected.add(entry.path));
+    }
+    selectionAnchorPath = path;
+    mobileRangeStartPath = null;
+    syncMobileSelectionControls();
+    return;
+  }
+  const appendSelection = event.ctrlKey || event.metaKey;
+  const anchorIndex = selectionAnchorPath == null
+    ? -1
+    : entries.findIndex((entry) => entry.path === selectionAnchorPath);
+  const targetIndex = entries.findIndex((entry) => entry.path === path);
+  if (event.shiftKey && anchorIndex >= 0 && targetIndex >= 0) {
+    const rangeStart = Math.min(anchorIndex, targetIndex);
+    const rangeEnd = Math.max(anchorIndex, targetIndex);
+    const rangePaths = entries.slice(rangeStart, rangeEnd + 1).map((entry) => entry.path);
+    selected = appendSelection
+      ? new Set<string>([...selected, ...rangePaths])
+      : new Set<string>(rangePaths);
+  } else if (appendSelection) {
+    selected.has(path) ? selected.delete(path) : selected.add(path);
+    selectionAnchorPath = path;
+  } else {
+    selected = new Set<string>([path]);
+    selectionAnchorPath = path;
+  }
+}
+
 function updateFileSelectionVisuals() {
   document.querySelectorAll<HTMLInputElement>('[data-select]').forEach((input) => {
     const isSelected = selected.has(input.dataset.select!);
     input.checked = isSelected;
-    input.closest<HTMLElement>('[data-entry-path]')?.classList.toggle('selected', isSelected);
+    const entryItem = input.closest<HTMLElement>('[data-entry-path]');
+    entryItem?.classList.toggle('selected', isSelected);
+    entryItem?.classList.toggle('range-anchor', input.dataset.select === mobileRangeStartPath);
   });
   const selectAll = document.querySelector<HTMLInputElement>('#select-all')!;
   selectAll.checked = entries.length > 0 && selected.size === entries.length;
@@ -1079,6 +1186,7 @@ function showView(view: AppView) {
   document.querySelector<HTMLDivElement>('#selection-bar')!.hidden = view !== 'files' || selected.size === 0;
   document.querySelector<HTMLDivElement>('#gallery-selection-bar')!.hidden = view !== 'gallery' || gallerySelected.size === 0;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
+  syncMobileSelectionControls();
   if (view === 'messages') renderMessages();
   renderClipboard();
   updateRouteLocation();
@@ -1163,6 +1271,7 @@ function setMobileDrawer(open: boolean) {
   const backdrop = document.querySelector<HTMLButtonElement>('.mobile-drawer-backdrop')!;
   sidebar.classList.toggle('open', open);
   backdrop.hidden = !open;
+  if (open) setMobileSelectionPopup(false);
   document.querySelectorAll<HTMLButtonElement>('[data-mobile-menu]').forEach((trigger) => {
     trigger.setAttribute('aria-expanded', String(open));
     trigger.classList.toggle('active', open);
@@ -1185,6 +1294,17 @@ document.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest('[data-mobile-selection-trigger]')) {
+    const popup = document.querySelector<HTMLDivElement>('#mobile-selection-popup')!;
+    setMobileSelectionPopup(popup.hidden);
+    return;
+  }
+  const mobileSelection = target.closest<HTMLButtonElement>('[data-mobile-selection]');
+  if (mobileSelection) {
+    setMobileSelectionMode(mobileSelection.dataset.mobileSelection as Exclude<MobileSelectionMode, 'normal'>);
+    return;
+  }
+  setMobileSelectionPopup(false);
   if (target.closest('[data-mobile-menu]')) {
     const sidebar = document.querySelector<HTMLElement>('.sidebar')!;
     setMobileDrawer(!sidebar.classList.contains('open'));
@@ -1205,25 +1325,7 @@ document.addEventListener('click', (event) => {
   if (entryItem && !isIndependentAction && currentView === 'files') {
     event.preventDefault();
     const path = entryItem.dataset.entryPath!;
-    const appendSelection = event.ctrlKey || event.metaKey;
-    const anchorIndex = selectionAnchorPath == null
-      ? -1
-      : entries.findIndex((entry) => entry.path === selectionAnchorPath);
-    const targetIndex = entries.findIndex((entry) => entry.path === path);
-    if (event.shiftKey && anchorIndex >= 0 && targetIndex >= 0) {
-      const rangeStart = Math.min(anchorIndex, targetIndex);
-      const rangeEnd = Math.max(anchorIndex, targetIndex);
-      const rangePaths = entries.slice(rangeStart, rangeEnd + 1).map((entry) => entry.path);
-      selected = appendSelection
-        ? new Set<string>([...selected, ...rangePaths])
-        : new Set<string>(rangePaths);
-    } else if (appendSelection) {
-      selected.has(path) ? selected.delete(path) : selected.add(path);
-      selectionAnchorPath = path;
-    } else {
-      selected = new Set<string>([path]);
-      selectionAnchorPath = path;
-    }
+    selectEntry(path, event);
     updateFileSelectionVisuals();
     renderSelection();
     return;
@@ -1285,8 +1387,10 @@ document.addEventListener('click', (event) => {
   if (target.closest('[data-clear]')) {
     selected.clear();
     selectionAnchorPath = null;
+    mobileRangeStartPath = null;
     updateFileSelectionVisuals();
     renderSelection();
+    syncMobileSelectionControls();
   }
   if (target.closest('[data-preview-previous]')) navigatePreview(-1);
   if (target.closest('[data-preview-next]')) navigatePreview(1);
@@ -1308,6 +1412,7 @@ document.addEventListener('click', (event) => {
 document.addEventListener('dblclick', (event) => {
   const target = event.target as HTMLElement;
   if (target.closest('input, a, [data-preview], [data-download]')) return;
+  if (isMobileViewport() && mobileSelectionMode !== 'normal') return;
   const item = target.closest<HTMLElement>('[data-entry-path]');
   if (!item || currentView !== 'files') return;
   const entry = entries.find((candidate) => candidate.path === item.dataset.entryPath);
@@ -1316,7 +1421,10 @@ document.addEventListener('dblclick', (event) => {
 
 window.addEventListener('resize', () => {
   closeContextMenu();
-  if (window.innerWidth > 560) closeMobileDrawer();
+  if (window.innerWidth > 560) {
+    closeMobileDrawer();
+    setMobileSelectionPopup(false);
+  }
 });
 window.addEventListener('blur', closeContextMenu);
 document.addEventListener('scroll', closeContextMenu, true);
@@ -1328,6 +1436,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Escape') {
+    setMobileSelectionPopup(false);
     closeMobileDrawer();
     closeContextMenu();
     closeRenameDialog();
