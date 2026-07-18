@@ -7,6 +7,7 @@ import android.media.ThumbnailUtils
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
+import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,7 +17,9 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val channelName = "file_transfer/media_gallery"
+    private val lanDomainChannelName = "file_transfer/lan_domain"
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val mdnsHostResponder by lazy { MdnsHostResponder(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,6 +27,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "getAndroidSdkInt" -> result.success(Build.VERSION.SDK_INT)
                         "getAlbums" -> result.success(getAlbums())
                         "getPhotos" -> result.success(getPhotos(call.argument<String>("albumId")))
                         "loadThumbnail" -> result.success(
@@ -56,9 +60,30 @@ class MainActivity : FlutterActivity() {
                     result.error("MEDIA_GALLERY_ERROR", error.message, error.stackTraceToString())
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, lanDomainChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "start" -> {
+                            val hostName = call.argument<String>("hostName")
+                                ?: throw IllegalArgumentException("缺少局域网名称")
+                            result.success(mdnsHostResponder.start(hostName))
+                        }
+                        "stop" -> {
+                            mdnsHostResponder.stop()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Exception) {
+                    Log.e("file_transfer.mdns", "MethodChannel request failed: ${call.method}", error)
+                    result.error("LAN_DOMAIN_ERROR", error.message, error.stackTraceToString())
+                }
+            }
     }
 
     override fun onDestroy() {
+        mdnsHostResponder.stop()
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
     }

@@ -209,6 +209,10 @@ tr:hover .row-actions .icon-button { opacity: 1; }
 .field input { height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 9px; outline: 0; color: #203029; background: var(--surface); }
 .field input:focus { border-color: rgba(29,155,108,.4); }
 .field input:disabled { opacity: .38; }
+.suffix-input { display: flex; align-items: stretch; }
+.suffix-input input { min-width: 0; flex: 1; border-radius: 9px 0 0 9px; }
+.suffix-input strong { display: grid; place-items: center; padding: 0 14px; border: 1px solid var(--line); border-left: 0; border-radius: 0 9px 9px 0; color: #778680; background: #f3f6f3; font-size: 14px; }
+.field > small { margin-top: 7px; color: #85918c; font-size: 12px; }
 .note { margin: -8px 0 0; color: #60706a; font-size: 11px; }
 .save-button { width: fit-content; padding-inline: 24px; }
 .transfer-panel { position: fixed; z-index: 28; top: 70px; right: 22px; width: min(360px, calc(100vw - 32px)); overflow: hidden; border: 1px solid #d8e3dc; border-radius: 14px; background: rgba(255,255,255,.97); box-shadow: 0 20px 54px rgba(28,54,41,.18); backdrop-filter: blur(16px); animation: transfer-in .2s both; }

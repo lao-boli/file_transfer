@@ -11,6 +11,7 @@ type FileEntry = {
 
 type Settings = {
   port: number;
+  localHostName: string;
   restoreLastPath: boolean;
   defaultPath: string;
   lastPath: string;
@@ -179,6 +180,7 @@ app.innerHTML = `
             <label class="choice"><input type="radio" name="start-mode" value="default" /><span><strong>指定默认页面</strong><small>每次从固定目录开始</small></span></label>
           </fieldset>
           <label class="field"><span>默认目录</span><input id="default-path" placeholder="/Download" /></label>
+          <label class="field"><span>局域网访问名称</span><div class="suffix-input"><input id="local-host-name" maxlength="63" placeholder="fs" /><strong>.local</strong></div><small>保存后需在手机 App 中重启服务，例如 fs.local</small></label>
           <fieldset class="conflict-settings"><legend>上传文件重名时</legend>
             <label class="choice"><input type="radio" name="upload-conflict-policy" value="ask" /><span><strong>每次询问</strong><small>逐个选择覆盖、自动重命名或跳过</small></span></label>
             <label class="choice"><input type="radio" name="upload-conflict-policy" value="overwrite" /><span><strong>默认全部覆盖</strong><small>用新文件替换手机上的同名文件</small></span></label>
@@ -766,6 +768,7 @@ function fillSettings(settings: Settings) {
   const mode = settings.restoreLastPath ? 'last' : 'default';
   document.querySelector<HTMLInputElement>(`input[name="start-mode"][value="${mode}"]`)!.checked = true;
   document.querySelector<HTMLInputElement>('#default-path')!.value = settings.defaultPath;
+  document.querySelector<HTMLInputElement>('#local-host-name')!.value = settings.localHostName || 'fs';
   uploadConflictPolicy = settings.uploadConflictPolicy || 'ask';
   document.querySelector<HTMLInputElement>(`input[name="upload-conflict-policy"][value="${uploadConflictPolicy}"]`)!.checked = true;
   toggleDefaultPath();
@@ -1095,12 +1098,13 @@ document.querySelector<HTMLFormElement>('#settings-form')!.addEventListener('sub
   event.preventDefault();
   const restoreLastPath = document.querySelector<HTMLInputElement>('input[name="start-mode"]:checked')?.value === 'last';
   const defaultPath = document.querySelector<HTMLInputElement>('#default-path')!.value.trim() || '/';
+  const localHostName = document.querySelector<HTMLInputElement>('#local-host-name')!.value.trim() || 'fs';
   const conflictPolicy = document.querySelector<HTMLInputElement>('input[name="upload-conflict-policy"]:checked')?.value as UploadConflictPolicy;
   try {
     const settings = await api<Settings>('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ restoreLastPath, defaultPath, uploadConflictPolicy: conflictPolicy }),
+      body: JSON.stringify({ restoreLastPath, defaultPath, localHostName, uploadConflictPolicy: conflictPolicy }),
     });
     uploadConflictPolicy = settings.uploadConflictPolicy;
     showToast('配置已保存');

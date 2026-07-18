@@ -374,6 +374,7 @@ class HttpServerService {
     }
     final settings = await _settingsRepository.update(
       port: port,
+      localHostName: body['localHostName'] as String?,
       restoreLastPath: body['restoreLastPath'] as bool?,
       defaultPath: body['defaultPath'] as String?,
       uploadConflictPolicy: _uploadConflictPolicy(body['uploadConflictPolicy']),
@@ -585,6 +586,7 @@ class HttpServerService {
 
   Map<String, dynamic> _settingsJson(dynamic settings) => <String, dynamic>{
         'port': settings.port,
+        'localHostName': settings.localHostName,
         'restoreLastPath': settings.restoreLastPath,
         'defaultPath': settings.defaultPath,
         'lastPath': settings.lastPath,

@@ -1,9 +1,12 @@
+import 'dart:developer' as developer;
+
 import 'package:file_transfer/data/settings_repository.dart';
 import 'package:file_transfer/data/message_repository.dart';
 import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/services/file_system_service.dart';
 import 'package:file_transfer/services/http_server_service.dart';
+import 'package:file_transfer/services/lan_domain_service.dart';
 import 'package:file_transfer/services/media_gallery_service.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:isar/isar.dart';
@@ -24,6 +27,10 @@ final fileSystemServiceProvider = Provider<FileSystemService>(
 
 final mediaGalleryServiceProvider = Provider<MediaGalleryService>(
   (ref) => MediaGalleryService(),
+);
+
+final lanDomainServiceProvider = Provider<LanDomainService>(
+  (ref) => LanDomainService(),
 );
 
 final settingsProvider = FutureProvider<AppSettings>(
@@ -74,6 +81,7 @@ final serverControllerProvider =
     messageRepository: ref.watch(messageRepositoryProvider),
     fileSystemService: ref.watch(fileSystemServiceProvider),
     mediaGalleryService: ref.watch(mediaGalleryServiceProvider),
+    lanDomainService: ref.watch(lanDomainServiceProvider),
   );
   ref.onDispose(controller.dispose);
   return controller;
@@ -85,16 +93,19 @@ class ServerController extends StateNotifier<ServerState> {
     required MessageRepository messageRepository,
     required FileSystemService fileSystemService,
     required MediaGalleryService mediaGalleryService,
+    required LanDomainService lanDomainService,
   })  : _settingsRepository = settingsRepository,
         _messageRepository = messageRepository,
         _fileSystemService = fileSystemService,
         _mediaGalleryService = mediaGalleryService,
+        _lanDomainService = lanDomainService,
         super(const ServerState());
 
   final SettingsRepository _settingsRepository;
   final MessageRepository _messageRepository;
   final FileSystemService _fileSystemService;
   final MediaGalleryService _mediaGalleryService;
+  final LanDomainService _lanDomainService;
   HttpServerService? _server;
 
   Future<void> start() async {
@@ -109,12 +120,30 @@ class ServerController extends StateNotifier<ServerState> {
         mediaGalleryService: _mediaGalleryService,
       );
       final addresses = await server.start(settings.port);
+      String? domainError;
+      try {
+        await _lanDomainService.start(settings.localHostName);
+        addresses.insert(
+          0,
+          'http://${settings.localHostName}.local:${settings.port}',
+        );
+      } catch (error) {
+        developer.log(
+          'HTTP 服务已启动，但局域网域名启动失败',
+          name: 'file_transfer.lan_domain',
+          error: error,
+          level: 1000,
+        );
+        domainError = '局域网域名启动失败：$error';
+      }
       _server = server;
       state = state.copyWith(
         isRunning: true,
         isBusy: false,
         addresses: addresses,
         port: settings.port,
+        error: domainError,
+        clearError: domainError == null,
       );
     } catch (error) {
       state = state.copyWith(isBusy: false, error: error.toString());
@@ -124,6 +153,7 @@ class ServerController extends StateNotifier<ServerState> {
   Future<void> stop() async {
     if (state.isBusy || !state.isRunning) return;
     state = state.copyWith(isBusy: true);
+    await _lanDomainService.stop();
     await _server?.stop();
     _server = null;
     state =
@@ -132,6 +162,7 @@ class ServerController extends StateNotifier<ServerState> {
 
   @override
   void dispose() {
+    _lanDomainService.stop();
     _server?.stop();
     super.dispose();
   }

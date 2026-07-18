@@ -6,6 +6,11 @@ class MediaGalleryService {
   static const MethodChannel _channel =
       MethodChannel('file_transfer/media_gallery');
 
+  Future<int> getAndroidSdkInt() async {
+    if (!Platform.isAndroid) return 0;
+    return await _channel.invokeMethod<int>('getAndroidSdkInt') ?? 0;
+  }
+
   Future<List<Map<String, dynamic>>> getAlbums() async {
     if (!Platform.isAndroid) return <Map<String, dynamic>>[];
     final result = await _channel.invokeListMethod<dynamic>('getAlbums');

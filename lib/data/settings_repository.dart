@@ -9,6 +9,12 @@ class SettingsRepository {
   Future<AppSettings> load() async {
     final settings = await _isar.appSettings.get(0);
     if (settings != null) {
+      try {
+        settings.localHostName = normalizeLocalHostName(settings.localHostName);
+      } on FormatException {
+        settings.localHostName = defaultLocalHostName;
+        await save(settings);
+      }
       if (!uploadConflictPolicies.contains(settings.uploadConflictPolicy)) {
         settings.uploadConflictPolicy = uploadConflictAsk;
         await save(settings);
@@ -26,6 +32,7 @@ class SettingsRepository {
 
   Future<AppSettings> update({
     int? port,
+    String? localHostName,
     bool? restoreLastPath,
     String? defaultPath,
     String? lastPath,
@@ -34,6 +41,9 @@ class SettingsRepository {
   }) async {
     final settings = await load();
     if (port != null) settings.port = port;
+    if (localHostName != null) {
+      settings.localHostName = normalizeLocalHostName(localHostName);
+    }
     if (restoreLastPath != null) settings.restoreLastPath = restoreLastPath;
     if (defaultPath != null) settings.defaultPath = defaultPath;
     if (lastPath != null) settings.lastPath = lastPath;

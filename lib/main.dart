@@ -78,8 +78,12 @@ class HomePage extends HookConsumerWidget {
     useEffect(() {
       Future<void>(() async {
         await refreshPermission();
-        if (Platform.isAndroid && await Permission.photos.isDenied) {
-          await Permission.photos.request();
+        if (Platform.isAndroid) {
+          final androidSdkInt =
+              await ref.read(mediaGalleryServiceProvider).getAndroidSdkInt();
+          if (androidSdkInt >= 33 && await Permission.photos.isDenied) {
+            await Permission.photos.request();
+          }
         }
         if (permissionGranted.value) {
           await ref.read(serverControllerProvider.notifier).start();
@@ -477,6 +481,8 @@ class _SettingsPanel extends HookConsumerWidget {
     final restoreLastPath = useState(settings.restoreLastPath);
     final portController =
         useTextEditingController(text: settings.port.toString());
+    final localHostNameController =
+        useTextEditingController(text: settings.localHostName);
     final pathController = useTextEditingController(text: settings.defaultPath);
     final uploadConflictPolicy = useState(settings.uploadConflictPolicy);
     final saving = useState(false);
@@ -487,7 +493,7 @@ class _SettingsPanel extends HookConsumerWidget {
         Text('系统配置', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         Text(
-          '端口修改后需要重启服务。默认路径使用网页中的虚拟路径，例如 /Download。',
+          '端口或局域网访问名称修改后需要重启服务。默认路径使用网页中的虚拟路径，例如 /Download。',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -522,6 +528,18 @@ class _SettingsPanel extends HookConsumerWidget {
           decoration: const InputDecoration(
               labelText: 'HTTP 服务端口', prefixIcon: Icon(Icons.lan_rounded)),
         ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: localHostNameController,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: '局域网访问名称',
+            prefixIcon: Icon(Icons.language_rounded),
+            suffixText: '.local',
+            helperText: '例如填写 redmi，可通过 redmi.local 访问',
+          ),
+        ),
         const SizedBox(height: 20),
         Text('上传文件重名时', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 10),
@@ -554,9 +572,20 @@ class _SettingsPanel extends HookConsumerWidget {
                         const SnackBar(content: Text('端口必须在 1024 到 65535 之间')));
                     return;
                   }
+                  late final String localHostName;
+                  try {
+                    localHostName =
+                        normalizeLocalHostName(localHostNameController.text);
+                  } on FormatException catch (error) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(error.message)),
+                    );
+                    return;
+                  }
                   saving.value = true;
                   await ref.read(settingsRepositoryProvider).update(
                         port: port,
+                        localHostName: localHostName,
                         restoreLastPath: restoreLastPath.value,
                         defaultPath: pathController.text.trim().isEmpty
                             ? '/'
