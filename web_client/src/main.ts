@@ -34,6 +34,12 @@ type FileClipboard = {
   operation: 'copy' | 'move';
 };
 
+type PreviewItem = {
+  name: string;
+  url: string;
+  key: string;
+};
+
 type UploadConflict = {
   index: number;
   name: string;
@@ -91,8 +97,9 @@ let favorites: string[] = [];
 let selected = new Set<string>();
 let selectionAnchorPath: string | null = null;
 let search = '';
-let sort = 'name';
-let order = 'asc';
+const savedSort = localStorage.getItem('file-sort');
+let sort = savedSort === 'modified' || savedSort === 'size' ? savedSort : 'name';
+let order = localStorage.getItem('file-order') === 'desc' ? 'desc' : 'asc';
 let layout: 'list' | 'grid' = localStorage.getItem('file-layout') === 'grid' ? 'grid' : 'list';
 let skippedEntries = 0;
 let searchTimer = 0;
@@ -120,6 +127,16 @@ let contextEntry: FileEntry | null = null;
 let clipboard: FileClipboard | null = null;
 let renameEntry: FileEntry | null = null;
 let deleteEntry: FileEntry | null = null;
+let previewItems: PreviewItem[] = [];
+let previewIndex = -1;
+let previewZoom = 1;
+let previewPanX = 0;
+let previewPanY = 0;
+let previewDragPointerId: number | null = null;
+let previewDragStartX = 0;
+let previewDragStartY = 0;
+let previewDragOriginX = 0;
+let previewDragOriginY = 0;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -215,7 +232,7 @@ app.innerHTML = `
     <div id="rename-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-rename-dialog aria-label="关闭"></button><form id="rename-form" class="dialog-panel compact-dialog"><div class="dialog-icon">${icon('rename')}</div><div class="dialog-copy"><h2>重命名</h2><p>为 <strong id="rename-current-name"></strong> 输入新名称。</p></div><label class="dialog-field"><span>新名称</span><input id="rename-name" maxlength="255" autocomplete="off" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-rename-dialog>取消</button><button class="button primary" id="rename-button" type="submit">保存</button></div></form></div>
     <div id="delete-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-delete-dialog aria-label="关闭"></button><div class="dialog-panel compact-dialog danger-dialog"><div class="dialog-icon">${icon('trash')}</div><div class="dialog-copy"><h2>删除这个项目？</h2><p><strong id="delete-name"></strong><span id="delete-description"></span></p></div><div class="dialog-actions"><button class="button ghost" type="button" data-close-delete-dialog>取消</button><button class="button danger" id="delete-button" type="button" data-confirm-delete>删除</button></div></div></div>
     <div id="conflict-dialog" class="dialog" hidden><button class="dialog-backdrop" data-conflict-cancel aria-label="取消上传"></button><div class="dialog-panel conflict-panel"><div class="dialog-icon conflict-icon">!</div><div class="dialog-copy"><h2>发现同名文件</h2><p><strong id="conflict-name"></strong> 已存在于当前目录。请选择本次处理方式。</p></div><div class="conflict-progress"><span id="conflict-position"></span><i><b id="conflict-progress-bar"></b></i></div><div class="conflict-actions"><button class="conflict-option" data-conflict-choice="overwrite"><strong>覆盖</strong><small>替换这个文件</small></button><button class="conflict-option" data-conflict-choice="rename"><strong>自动重命名</strong><small>保留两个文件</small></button><button class="conflict-option" data-conflict-choice="skip"><strong>跳过</strong><small>不上传这个文件</small></button></div><div class="conflict-all"><span>应用到剩余冲突</span><button data-conflict-all="overwrite">全部覆盖</button><button data-conflict-all="rename">全部自动重命名</button><button data-conflict-all="skip">全部跳过</button></div><div class="dialog-actions"><button class="button ghost" type="button" data-conflict-cancel>取消上传</button></div></div></div>
-    <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
+    <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><button class="preview-nav previous" data-preview-previous aria-label="上一张">${icon('arrow-left')}</button><div class="preview-stage"><header><div><span id="preview-name"></span><small id="preview-position"></small></div><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" draggable="false" /></div><button class="preview-nav next" data-preview-next aria-label="下一张">${icon('arrow-right')}</button></div>
     <aside id="transfer-panel" class="transfer-panel" hidden><header><div><strong>文件传输</strong><span id="transfer-summary"></span></div><button class="icon-button" data-clear-transfers>${icon('close')}</button></header><div id="transfer-list" class="transfer-list"></div></aside>
     <div id="context-menu" class="context-menu" role="menu" hidden><header><strong id="context-name"></strong><small id="context-type"></small></header><button data-context-action="open">${icon('open')}<span>打开</span></button><button data-context-action="download">${icon('download')}<span>下载</span></button><i></i><button data-context-action="rename">${icon('rename')}<span>重命名</span></button><button data-context-action="copy">${icon('copy')}<span>复制</span></button><button data-context-action="cut">${icon('cut')}<span>剪切</span></button><button class="danger" data-context-action="delete">${icon('trash')}<span>删除</span></button><i></i><button data-context-action="favorite">${icon('star')}<span>添加到侧边栏</span></button></div>
     <div id="toast" class="toast"></div>
@@ -229,6 +246,60 @@ const uploadInput = document.querySelector<HTMLInputElement>('#upload-input')!;
 const messageList = document.querySelector<HTMLDivElement>('#message-list')!;
 const albumGrid = document.querySelector<HTMLDivElement>('#album-grid')!;
 const galleryPhotoGrid = document.querySelector<HTMLDivElement>('#gallery-photo-grid')!;
+const previewImage = document.querySelector<HTMLImageElement>('#preview-image')!;
+
+previewImage.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  const bounds = previewImage.getBoundingClientRect();
+  if (previewZoom === 1 || event.deltaY < 0) {
+    const originX = Math.max(0, Math.min(100, (event.clientX - bounds.left) / bounds.width * 100));
+    const originY = Math.max(0, Math.min(100, (event.clientY - bounds.top) / bounds.height * 100));
+    previewImage.style.transformOrigin = `${originX}% ${originY}%`;
+  }
+  previewZoom = Math.max(1, Math.min(8, previewZoom * Math.exp(-event.deltaY * 0.0015)));
+  if (previewZoom < 1.01) {
+    previewZoom = 1;
+    previewPanX = 0;
+    previewPanY = 0;
+  }
+  applyPreviewZoom();
+}, { passive: false });
+
+previewImage.addEventListener('pointerdown', (event) => {
+  if (previewZoom <= 1 || event.button !== 0) return;
+  event.preventDefault();
+  previewDragPointerId = event.pointerId;
+  previewDragStartX = event.clientX;
+  previewDragStartY = event.clientY;
+  previewDragOriginX = previewPanX;
+  previewDragOriginY = previewPanY;
+  previewImage.setPointerCapture(event.pointerId);
+  previewImage.classList.add('dragging');
+});
+
+previewImage.addEventListener('pointermove', (event) => {
+  if (previewDragPointerId !== event.pointerId) return;
+  previewPanX = previewDragOriginX + event.clientX - previewDragStartX;
+  previewPanY = previewDragOriginY + event.clientY - previewDragStartY;
+  applyPreviewZoom();
+});
+
+function finishPreviewDrag(event: PointerEvent) {
+  if (previewDragPointerId !== event.pointerId) return;
+  if (previewImage.hasPointerCapture(event.pointerId)) {
+    previewImage.releasePointerCapture(event.pointerId);
+  }
+  previewDragPointerId = null;
+  previewImage.classList.remove('dragging');
+}
+
+previewImage.addEventListener('pointerup', finishPreviewDrag);
+previewImage.addEventListener('pointercancel', finishPreviewDrag);
+
+previewImage.addEventListener('dblclick', (event) => {
+  event.preventDefault();
+  resetPreviewZoom();
+});
 
 async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
@@ -245,6 +316,7 @@ async function initialize() {
     const [status, settings] = await Promise.all([api<{ startPath: string }>('/api/status'), api<Settings>('/api/settings')]);
     favorites = settings.favoritePaths;
     uploadConflictPolicy = settings.uploadConflictPolicy;
+    syncSortControls();
     renderFavorites();
     fillSettings(settings);
     await loadMessageHistory();
@@ -1182,6 +1254,8 @@ document.addEventListener('click', (event) => {
     updateFileSelectionVisuals();
     renderSelection();
   }
+  if (target.closest('[data-preview-previous]')) navigatePreview(-1);
+  if (target.closest('[data-preview-next]')) navigatePreview(1);
   if (target.closest('[data-close-preview]')) closePreview();
   if (target.closest('[data-root]')) void navigate({ view: 'files', path: '/' });
   if (target.closest('#sort-trigger')) {
@@ -1207,10 +1281,18 @@ window.addEventListener('resize', closeContextMenu);
 window.addEventListener('blur', closeContextMenu);
 document.addEventListener('scroll', closeContextMenu, true);
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  closeContextMenu();
-  closeRenameDialog();
-  closeDeleteDialog();
+  const previewOpen = !document.querySelector<HTMLDivElement>('#preview')!.hidden;
+  if (previewOpen && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    navigatePreview(event.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (event.key === 'Escape') {
+    closeContextMenu();
+    closeRenameDialog();
+    closeDeleteDialog();
+    closePreview();
+  }
 });
 
 document.querySelector('#gallery-back')!.addEventListener('click', () => void navigate({ view: 'gallery' }));
@@ -1327,7 +1409,8 @@ document.querySelector<HTMLInputElement>('#search')!.addEventListener('input', (
 
 document.querySelector('#order')!.addEventListener('click', () => {
   order = order === 'asc' ? 'desc' : 'asc';
-  document.querySelector('#order')!.textContent = order === 'asc' ? '↑' : '↓';
+  localStorage.setItem('file-order', order);
+  syncSortControls();
   loadDirectory();
 });
 
@@ -1342,13 +1425,19 @@ function setLayout(value: 'list' | 'grid') {
 
 function setSort(value: string) {
   sort = value;
-  const labels: Record<string, string> = { name: '按名称', modified: '按修改时间', size: '按大小' };
-  document.querySelector('#sort-label')!.textContent = labels[value];
-  document.querySelectorAll<HTMLElement>('[data-sort-value]').forEach((option) => {
-    option.classList.toggle('active', option.dataset.sortValue === value);
-  });
+  localStorage.setItem('file-sort', sort);
+  syncSortControls();
   closeSortMenu();
   loadDirectory();
+}
+
+function syncSortControls() {
+  const labels: Record<string, string> = { name: '按名称', modified: '按修改时间', size: '按大小' };
+  document.querySelector('#sort-label')!.textContent = labels[sort];
+  document.querySelector('#order')!.textContent = order === 'asc' ? '↑' : '↓';
+  document.querySelectorAll<HTMLElement>('[data-sort-value]').forEach((option) => {
+    option.classList.toggle('active', option.dataset.sortValue === sort);
+  });
 }
 
 function closeSortMenu() {
@@ -1430,20 +1519,86 @@ document.querySelector<HTMLTextAreaElement>('#message-input')!.addEventListener(
 });
 
 function showPreview(entry: FileEntry) {
-  document.querySelector('#preview-name')!.textContent = entry.name;
-  document.querySelector<HTMLImageElement>('#preview-image')!.src = `/api/preview?path=${encodeURIComponent(entry.path)}`;
-  document.querySelector<HTMLDivElement>('#preview')!.hidden = false;
+  previewItems = entries
+    .filter((item) => item.isImage)
+    .map((item) => ({
+      name: item.name,
+      url: `/api/preview?path=${encodeURIComponent(item.path)}`,
+      key: item.path,
+    }));
+  previewIndex = previewItems.findIndex((item) => item.key === entry.path);
+  if (previewIndex < 0) return;
+  showPreviewItem();
 }
 
 function closePreview() {
   document.querySelector<HTMLDivElement>('#preview')!.hidden = true;
-  document.querySelector<HTMLImageElement>('#preview-image')!.src = '';
+  previewImage.src = '';
+  resetPreviewZoom();
+  previewItems = [];
+  previewIndex = -1;
 }
 
 function showGalleryPreview(id: number, name: string) {
-  document.querySelector('#preview-name')!.textContent = name;
-  document.querySelector<HTMLImageElement>('#preview-image')!.src = `/api/gallery/image?id=${id}`;
+  previewItems = galleryPhotos.map((photo) => ({
+    name: photo.name,
+    url: `/api/gallery/image?id=${photo.id}`,
+    key: String(photo.id),
+  }));
+  previewIndex = previewItems.findIndex((item) => item.key === String(id));
+  if (previewIndex < 0) {
+    previewItems = [{ name, url: `/api/gallery/image?id=${id}`, key: String(id) }];
+    previewIndex = 0;
+  }
+  showPreviewItem();
+}
+
+function showPreviewItem() {
+  const item = previewItems[previewIndex];
+  if (!item) return;
+  resetPreviewZoom();
+  document.querySelector('#preview-name')!.textContent = item.name;
+  previewImage.src = item.url;
+  updatePreviewPosition();
+  document.querySelector<HTMLButtonElement>('[data-preview-previous]')!.disabled = previewIndex <= 0;
+  document.querySelector<HTMLButtonElement>('[data-preview-next]')!.disabled = previewIndex >= previewItems.length - 1;
   document.querySelector<HTMLDivElement>('#preview')!.hidden = false;
+  for (const adjacentIndex of [previewIndex - 1, previewIndex + 1]) {
+    const adjacent = previewItems[adjacentIndex];
+    if (adjacent) new Image().src = adjacent.url;
+  }
+}
+
+function navigatePreview(direction: -1 | 1) {
+  const nextIndex = previewIndex + direction;
+  if (nextIndex < 0 || nextIndex >= previewItems.length) return;
+  previewIndex = nextIndex;
+  showPreviewItem();
+}
+
+function applyPreviewZoom() {
+  previewImage.style.transform =
+    `translate(${previewPanX}px, ${previewPanY}px) scale(${previewZoom})`;
+  previewImage.classList.toggle('zoomed', previewZoom > 1);
+  updatePreviewPosition();
+}
+
+function resetPreviewZoom() {
+  previewZoom = 1;
+  previewPanX = 0;
+  previewPanY = 0;
+  previewDragPointerId = null;
+  previewImage.style.transform = '';
+  previewImage.style.transformOrigin = '50% 50%';
+  previewImage.classList.remove('zoomed');
+  previewImage.classList.remove('dragging');
+  updatePreviewPosition();
+}
+
+function updatePreviewPosition() {
+  if (previewIndex < 0 || previewItems.length === 0) return;
+  document.querySelector('#preview-position')!.textContent =
+    `${previewIndex + 1} / ${previewItems.length} · ${Math.round(previewZoom * 100)}%`;
 }
 
 function openFolderDialog() {
