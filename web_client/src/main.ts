@@ -29,6 +29,11 @@ type AppRoute = {
   albumName?: string;
 };
 
+type FileClipboard = {
+  entry: FileEntry;
+  operation: 'copy' | 'move';
+};
+
 type UploadConflict = {
   index: number;
   name: string;
@@ -110,6 +115,10 @@ let maxHistoryIndex = 0;
 let routeApplying = false;
 let conflictSession: ConflictSession | null = null;
 let currentRoute: AppRoute = { view: 'files', path: '/' };
+let contextEntry: FileEntry | null = null;
+let clipboard: FileClipboard | null = null;
+let renameEntry: FileEntry | null = null;
+let deleteEntry: FileEntry | null = null;
 
 const icon = (name: string) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 
@@ -126,6 +135,12 @@ app.innerHTML = `
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="arrow-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
     <symbol id="arrow-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="open" viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/><path d="M19 16v3H5V5h3"/></symbol>
+    <symbol id="rename" viewBox="0 0 24 24"><path d="M4 19.5h5l10-10-5-5-10 10v5Z"/><path d="m12.5 6 5 5M4 10V4h6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="cut" viewBox="0 0 24 24"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="m9 8 10 10M9 16 19 6"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="paste" viewBox="0 0 24 24"><path d="M9 5h6M9 3.5h6v3H9z"/><path d="M7 5H5v16h14V5h-2M9 12h6M12 9l3 3-3 3"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
@@ -194,10 +209,14 @@ app.innerHTML = `
     </main>
     <div id="selection-bar" class="selection-bar" hidden><strong><span id="selected-count">0</span> 个项目已选择</strong><i></i><button class="button ghost" data-separate>${icon('download')}分次下载</button><button class="button primary" data-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-clear>${icon('close')}</button></div>
     <div id="gallery-selection-bar" class="selection-bar gallery-selection-bar" hidden><strong><span id="gallery-selected-count">0</span> 张照片已选择</strong><i></i><button class="button ghost" data-gallery-separate>${icon('download')}分次下载</button><button class="button primary" data-gallery-zip>${icon('download')}打包 ZIP</button><button class="icon-button" data-gallery-clear>${icon('close')}</button></div>
+    <div id="clipboard-bar" class="clipboard-bar" hidden><span class="clipboard-icon">${icon('copy')}</span><div><strong id="clipboard-title"></strong><small id="clipboard-detail"></small></div><button class="button primary" data-paste-clipboard>${icon('paste')}粘贴到当前目录</button><button class="icon-button" data-clear-clipboard title="取消">${icon('close')}</button></div>
     <div id="folder-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-folder-dialog aria-label="关闭"></button><form id="folder-form" class="dialog-panel"><div class="dialog-icon">${icon('folder')}</div><div class="dialog-copy"><h2>新建文件夹</h2><p>文件夹将创建在当前目录 <strong id="folder-parent"></strong> 中。</p></div><label class="dialog-field"><span>文件夹名称</span><input id="folder-name" maxlength="120" autocomplete="off" placeholder="请输入名称" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-folder-dialog>取消</button><button class="button primary" id="create-folder-button" type="submit">创建</button></div></form></div>
+    <div id="rename-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-rename-dialog aria-label="关闭"></button><form id="rename-form" class="dialog-panel compact-dialog"><div class="dialog-icon">${icon('rename')}</div><div class="dialog-copy"><h2>重命名</h2><p>为 <strong id="rename-current-name"></strong> 输入新名称。</p></div><label class="dialog-field"><span>新名称</span><input id="rename-name" maxlength="255" autocomplete="off" /></label><div class="dialog-actions"><button class="button ghost" type="button" data-close-rename-dialog>取消</button><button class="button primary" id="rename-button" type="submit">保存</button></div></form></div>
+    <div id="delete-dialog" class="dialog" hidden><button class="dialog-backdrop" data-close-delete-dialog aria-label="关闭"></button><div class="dialog-panel compact-dialog danger-dialog"><div class="dialog-icon">${icon('trash')}</div><div class="dialog-copy"><h2>删除这个项目？</h2><p><strong id="delete-name"></strong><span id="delete-description"></span></p></div><div class="dialog-actions"><button class="button ghost" type="button" data-close-delete-dialog>取消</button><button class="button danger" id="delete-button" type="button" data-confirm-delete>删除</button></div></div></div>
     <div id="conflict-dialog" class="dialog" hidden><button class="dialog-backdrop" data-conflict-cancel aria-label="取消上传"></button><div class="dialog-panel conflict-panel"><div class="dialog-icon conflict-icon">!</div><div class="dialog-copy"><h2>发现同名文件</h2><p><strong id="conflict-name"></strong> 已存在于当前目录。请选择本次处理方式。</p></div><div class="conflict-progress"><span id="conflict-position"></span><i><b id="conflict-progress-bar"></b></i></div><div class="conflict-actions"><button class="conflict-option" data-conflict-choice="overwrite"><strong>覆盖</strong><small>替换这个文件</small></button><button class="conflict-option" data-conflict-choice="rename"><strong>自动重命名</strong><small>保留两个文件</small></button><button class="conflict-option" data-conflict-choice="skip"><strong>跳过</strong><small>不上传这个文件</small></button></div><div class="conflict-all"><span>应用到剩余冲突</span><button data-conflict-all="overwrite">全部覆盖</button><button data-conflict-all="rename">全部自动重命名</button><button data-conflict-all="skip">全部跳过</button></div><div class="dialog-actions"><button class="button ghost" type="button" data-conflict-cancel>取消上传</button></div></div></div>
     <div id="preview" class="preview" hidden><button class="preview-backdrop" data-close-preview></button><div class="preview-stage"><header><span id="preview-name"></span><button class="icon-button" data-close-preview>${icon('close')}</button></header><img id="preview-image" alt="图片预览" /></div></div>
     <aside id="transfer-panel" class="transfer-panel" hidden><header><div><strong>文件传输</strong><span id="transfer-summary"></span></div><button class="icon-button" data-clear-transfers>${icon('close')}</button></header><div id="transfer-list" class="transfer-list"></div></aside>
+    <div id="context-menu" class="context-menu" role="menu" hidden><header><strong id="context-name"></strong><small id="context-type"></small></header><button data-context-action="open">${icon('open')}<span>打开</span></button><button data-context-action="download">${icon('download')}<span>下载</span></button><i></i><button data-context-action="rename">${icon('rename')}<span>重命名</span></button><button data-context-action="copy">${icon('copy')}<span>复制</span></button><button data-context-action="cut">${icon('cut')}<span>剪切</span></button><button class="danger" data-context-action="delete">${icon('trash')}<span>删除</span></button><i></i><button data-context-action="favorite">${icon('star')}<span>添加到侧边栏</span></button></div>
     <div id="toast" class="toast"></div>
   </div>`;
 
@@ -216,6 +235,7 @@ async function api<T>(url: string, options?: RequestInit): Promise<T> {
     const payload = await response.json().catch(() => ({ error: '请求失败' }));
     throw new Error(payload.error || '请求失败');
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -249,6 +269,7 @@ async function loadDirectory(path = currentPath) {
     skippedEntries = data.skippedEntries ?? 0;
     renderBreadcrumbs();
     renderEntries();
+    renderClipboard();
   } catch (error) { showToast(messageOf(error), true); }
   finally { loading.hidden = true; }
 }
@@ -431,14 +452,14 @@ function renderEntries() {
   document.querySelector('#entry-count')!.textContent = `${entries.length} 个项目 · 当前目录内搜索${skippedEntries ? ` · ${skippedEntries} 个不可读项目已隐藏` : ''}`;
   emptyState.hidden = entries.length !== 0;
   fileList.innerHTML = entries.map((entry) => `
-    <tr><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
-    <td><button class="file-name" data-open="${escapeHtml(entry.path)}"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
+    <tr data-entry-path="${escapeHtml(entry.path)}" class="${selected.has(entry.path) ? 'selected' : ''}"><td class="check-cell"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></td>
+    <td><button class="file-name"><span class="file-icon ${entry.isDirectory ? 'folder' : entry.isImage ? 'image' : ''}">${icon(entry.isDirectory ? 'folder' : entry.isImage ? 'image' : 'file')}</span><span><strong>${escapeHtml(entry.name)}</strong><small>${entry.isDirectory ? '文件夹' : extensionLabel(entry.name)}</small></span></button></td>
     <td class="muted">${formatDate(entry.modifiedAt)}</td><td class="muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</td>
-    <td class="row-actions">${entry.isImage ? `<button class="icon-button" data-preview="${escapeHtml(entry.path)}">◉</button>` : ''}${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
+    <td class="row-actions">${!entry.isDirectory ? `<a class="icon-button" data-download="${escapeHtml(entry.path)}" href="/api/download?path=${encodeURIComponent(entry.path)}">${icon('download')}</a>` : ''}<span>›</span></td></tr>`).join('');
   fileGrid.innerHTML = entries.map((entry) => `
-    <article class="grid-item ${selected.has(entry.path) ? 'selected' : ''}">
+    <article data-entry-path="${escapeHtml(entry.path)}" class="grid-item ${selected.has(entry.path) ? 'selected' : ''}">
       <label class="grid-check"><input type="checkbox" data-select="${escapeHtml(entry.path)}" ${selected.has(entry.path) ? 'checked' : ''} /></label>
-      <button class="grid-preview" data-open="${escapeHtml(entry.path)}">
+      <button class="grid-preview">
         ${entry.isImage
           ? `<img loading="lazy" decoding="async" fetchpriority="low" src="/api/thumbnail?path=${encodeURIComponent(entry.path)}&v=${encodeURIComponent(entry.modifiedAt)}" alt="${escapeHtml(entry.name)}" />`
           : `<span class="grid-placeholder ${entry.isDirectory ? 'folder' : ''}">${icon(entry.isDirectory ? 'folder' : 'file')}<small>${entry.isDirectory ? '目录' : extensionLabel(entry.name).replace(' 文件', '')}</small></span>`}
@@ -449,6 +470,7 @@ function renderEntries() {
   const all = document.querySelector<HTMLInputElement>('#select-all')!;
   all.checked = entries.length > 0 && selected.size === entries.length;
   all.indeterminate = selected.size > 0 && selected.size < entries.length;
+  updateClipboardVisuals();
 }
 
 function renderLayout() {
@@ -484,7 +506,7 @@ function updateFileSelectionVisuals() {
   document.querySelectorAll<HTMLInputElement>('[data-select]').forEach((input) => {
     const isSelected = selected.has(input.dataset.select!);
     input.checked = isSelected;
-    input.closest('.grid-item')?.classList.toggle('selected', isSelected);
+    input.closest<HTMLElement>('[data-entry-path]')?.classList.toggle('selected', isSelected);
   });
   const selectAll = document.querySelector<HTMLInputElement>('#select-all')!;
   selectAll.checked = entries.length > 0 && selected.size === entries.length;
@@ -739,17 +761,207 @@ function triggerDownload(url: string, name?: string) {
   anchor.remove();
 }
 
-async function addFavorite() {
+async function addFavorite(path = currentPath) {
   try {
     const result = await api<{ favoritePaths: string[] }>('/api/favorites', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: currentPath }),
+      body: JSON.stringify({ path }),
     });
     favorites = result.favoritePaths;
     renderFavorites();
     showToast('已添加到常用目录');
   } catch (error) { showToast(messageOf(error), true); }
+}
+
+function openEntry(entry: FileEntry) {
+  if (entry.isDirectory) {
+    void navigate({ view: 'files', path: entry.path });
+  } else if (entry.isImage) {
+    showPreview(entry);
+  } else {
+    window.open(`/api/open?path=${encodeURIComponent(entry.path)}`, '_blank', 'noopener');
+  }
+}
+
+async function downloadEntry(entry: FileEntry) {
+  if (!entry.isDirectory) {
+    await downloadWithProgress(
+      `/api/download?path=${encodeURIComponent(entry.path)}`,
+      entry.name,
+      entry.name,
+    );
+    return;
+  }
+  await downloadWithProgress(
+    '/api/download/batch',
+    `${entry.name}.zip`,
+    `打包 ${entry.name}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: [entry.path], mode: 'zip' }),
+    },
+  );
+}
+
+function setClipboard(entry: FileEntry, operation: 'copy' | 'move') {
+  clipboard = { entry, operation };
+  renderClipboard();
+  updateClipboardVisuals();
+  showToast(operation === 'copy' ? `已复制“${entry.name}”` : `已剪切“${entry.name}”`);
+}
+
+function clearClipboard() {
+  clipboard = null;
+  renderClipboard();
+  updateClipboardVisuals();
+}
+
+function renderClipboard() {
+  const bar = document.querySelector<HTMLDivElement>('#clipboard-bar')!;
+  bar.hidden = clipboard == null || currentView !== 'files';
+  if (!clipboard) return;
+  document.querySelector('#clipboard-title')!.textContent = clipboard.entry.name;
+  document.querySelector('#clipboard-detail')!.textContent =
+    `${clipboard.operation === 'copy' ? '复制' : '剪切'} · 粘贴到 ${currentPath}`;
+  bar.querySelector('.clipboard-icon')!.innerHTML = icon(clipboard.operation === 'copy' ? 'copy' : 'cut');
+}
+
+function updateClipboardVisuals() {
+  document.querySelectorAll<HTMLElement>('[data-entry-path]').forEach((element) => {
+    element.classList.toggle(
+      'cut-pending',
+      clipboard?.operation === 'move' && element.dataset.entryPath === clipboard.entry.path,
+    );
+  });
+}
+
+async function pasteClipboard() {
+  if (!clipboard) return;
+  const currentClipboard = clipboard;
+  try {
+    const result = await api<{ path: string }>('/api/entries/transfer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sourcePath: currentClipboard.entry.path,
+        destinationPath: currentPath,
+        operation: currentClipboard.operation,
+      }),
+    });
+    if (currentClipboard.operation === 'move') {
+      replaceFavoritePrefix(currentClipboard.entry.path, result.path);
+      clearClipboard();
+    }
+    showToast(currentClipboard.operation === 'copy' ? '复制完成' : '移动完成');
+    await loadDirectory();
+  } catch (error) {
+    showToast(messageOf(error), true);
+  }
+}
+
+function openRenameDialog(entry: FileEntry) {
+  renameEntry = entry;
+  document.querySelector('#rename-current-name')!.textContent = entry.name;
+  const input = document.querySelector<HTMLInputElement>('#rename-name')!;
+  input.value = entry.name;
+  document.querySelector<HTMLDivElement>('#rename-dialog')!.hidden = false;
+  window.setTimeout(() => {
+    input.focus();
+    const extensionIndex = entry.isDirectory ? -1 : entry.name.lastIndexOf('.');
+    input.setSelectionRange(0, extensionIndex > 0 ? extensionIndex : entry.name.length);
+  }, 30);
+}
+
+function closeRenameDialog() {
+  renameEntry = null;
+  document.querySelector<HTMLDivElement>('#rename-dialog')!.hidden = true;
+}
+
+function openDeleteDialog(entry: FileEntry) {
+  deleteEntry = entry;
+  document.querySelector('#delete-name')!.textContent = entry.name;
+  document.querySelector('#delete-description')!.textContent = entry.isDirectory
+    ? ' 文件夹及其中的所有内容将被永久删除。'
+    : ' 将被永久删除。';
+  document.querySelector<HTMLDivElement>('#delete-dialog')!.hidden = false;
+}
+
+function closeDeleteDialog() {
+  deleteEntry = null;
+  document.querySelector<HTMLDivElement>('#delete-dialog')!.hidden = true;
+}
+
+function replaceFavoritePrefix(sourcePath: string, targetPath: string | null) {
+  favorites = favorites
+    .filter((favorite) => targetPath != null || (favorite !== sourcePath && !favorite.startsWith(`${sourcePath}/`)))
+    .map((favorite) => favorite === sourcePath || favorite.startsWith(`${sourcePath}/`)
+      ? `${targetPath}${favorite.slice(sourcePath.length)}`
+      : favorite);
+  renderFavorites();
+}
+
+function showContextMenu(event: MouseEvent, entry: FileEntry) {
+  event.preventDefault();
+  if (!selected.has(entry.path)) {
+    selected = new Set<string>([entry.path]);
+    updateFileSelectionVisuals();
+    renderSelection();
+  }
+  contextEntry = entry;
+  const menu = document.querySelector<HTMLDivElement>('#context-menu')!;
+  document.querySelector('#context-name')!.textContent = entry.name;
+  document.querySelector('#context-type')!.textContent = entry.isDirectory
+    ? '文件夹'
+    : `${extensionLabel(entry.name)} · ${formatBytes(entry.size)}`;
+  const favoriteButton = menu.querySelector<HTMLButtonElement>('[data-context-action="favorite"]')!;
+  favoriteButton.disabled = !entry.isDirectory || favorites.includes(entry.path);
+  favoriteButton.title = !entry.isDirectory
+    ? '只有文件夹可以添加到侧边栏'
+    : favorites.includes(entry.path) ? '已经在侧边栏中' : '';
+  menu.hidden = false;
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  const bounds = menu.getBoundingClientRect();
+  const left = Math.max(10, Math.min(event.clientX, window.innerWidth - bounds.width - 10));
+  const top = Math.max(10, Math.min(event.clientY, window.innerHeight - bounds.height - 10));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+function closeContextMenu() {
+  contextEntry = null;
+  document.querySelector<HTMLDivElement>('#context-menu')!.hidden = true;
+}
+
+function handleContextAction(action: string) {
+  const entry = contextEntry;
+  closeContextMenu();
+  if (!entry) return;
+  switch (action) {
+    case 'open':
+      openEntry(entry);
+      break;
+    case 'download':
+      void downloadEntry(entry).catch((error) => showToast(messageOf(error), true));
+      break;
+    case 'rename':
+      openRenameDialog(entry);
+      break;
+    case 'copy':
+      setClipboard(entry, 'copy');
+      break;
+    case 'cut':
+      setClipboard(entry, 'move');
+      break;
+    case 'delete':
+      openDeleteDialog(entry);
+      break;
+    case 'favorite':
+      if (entry.isDirectory) void addFavorite(entry.path);
+      break;
+  }
 }
 
 async function removeFavorite(path: string) {
@@ -789,6 +1001,7 @@ function showView(view: AppView) {
   document.querySelector<HTMLDivElement>('#gallery-selection-bar')!.hidden = view !== 'gallery' || gallerySelected.size === 0;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
   if (view === 'messages') renderMessages();
+  renderClipboard();
   updateRouteLocation();
 }
 
@@ -866,8 +1079,37 @@ function updateRouteLocation() {
   document.querySelector('#route-location')!.textContent = label;
 }
 
+document.addEventListener('contextmenu', (event) => {
+  const item = (event.target as HTMLElement).closest<HTMLElement>('[data-entry-path]');
+  if (!item || currentView !== 'files') {
+    closeContextMenu();
+    return;
+  }
+  const entry = entries.find((candidate) => candidate.path === item.dataset.entryPath);
+  if (entry) showContextMenu(event, entry);
+});
+
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  const contextAction = target.closest<HTMLButtonElement>('[data-context-action]');
+  if (contextAction && !contextAction.disabled) {
+    handleContextAction(contextAction.dataset.contextAction!);
+    return;
+  }
+  if (!target.closest('#context-menu')) closeContextMenu();
+  const entryItem = target.closest<HTMLElement>('[data-entry-path]');
+  const isIndependentAction = target.closest('input, a, [data-preview], [data-download]');
+  if (entryItem && !isIndependentAction && currentView === 'files') {
+    const path = entryItem.dataset.entryPath!;
+    if (event.ctrlKey || event.metaKey) {
+      selected.has(path) ? selected.delete(path) : selected.add(path);
+    } else {
+      selected = new Set<string>([path]);
+    }
+    updateFileSelectionVisuals();
+    renderSelection();
+    return;
+  }
   const viewButton = target.closest<HTMLElement>('[data-view]');
   if (viewButton) void navigate({ view: viewButton.dataset.view as AppView, path: currentPath });
   const pathButton = target.closest<HTMLElement>('[data-path]');
@@ -876,17 +1118,6 @@ document.addEventListener('click', (event) => {
   if (favorite && Date.now() - favoriteDragEndedAt > 250) void navigate({ view: 'files', path: favorite.dataset.favorite });
   const remove = target.closest<HTMLElement>('[data-remove]');
   if (remove) removeFavorite(remove.dataset.remove!);
-  const open = target.closest<HTMLElement>('[data-open]');
-  if (open) {
-    const entry = entries.find((item) => item.path === open.dataset.open);
-    if (entry?.isDirectory) void navigate({ view: 'files', path: entry.path });
-    else if (entry?.isImage) showPreview(entry);
-  }
-  const preview = target.closest<HTMLElement>('[data-preview]');
-  if (preview) {
-    const entry = entries.find((item) => item.path === preview.dataset.preview);
-    if (entry) showPreview(entry);
-  }
   const album = target.closest<HTMLElement>('[data-album-id]');
   if (album) void navigate({ view: 'gallery', albumId: album.dataset.albumId!, albumName: album.dataset.albumName! });
   const galleryPhoto = target.closest<HTMLElement>('[data-gallery-photo]');
@@ -912,6 +1143,11 @@ document.addEventListener('click', (event) => {
   if (target.closest('[data-upload]')) uploadInput.click();
   if (target.closest('[data-new-folder]')) openFolderDialog();
   if (target.closest('[data-close-folder-dialog]')) closeFolderDialog();
+  if (target.closest('[data-close-rename-dialog]')) closeRenameDialog();
+  if (target.closest('[data-close-delete-dialog]')) closeDeleteDialog();
+  if (target.closest('[data-paste-clipboard]')) void pasteClipboard();
+  if (target.closest('[data-clear-clipboard]')) clearClipboard();
+  if (target.closest('[data-confirm-delete]')) void confirmDeleteEntry();
   if (target.closest('[data-add-favorite]')) addFavorite();
   if (target.closest('[data-separate]')) downloadSelected('separate');
   if (target.closest('[data-zip]')) downloadSelected('zip');
@@ -933,6 +1169,25 @@ document.addEventListener('click', (event) => {
   const sortOption = target.closest<HTMLButtonElement>('[data-sort-value]');
   if (sortOption) setSort(sortOption.dataset.sortValue!);
   if (!target.closest('#sort-select')) closeSortMenu();
+});
+
+document.addEventListener('dblclick', (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('input, a, [data-preview], [data-download]')) return;
+  const item = target.closest<HTMLElement>('[data-entry-path]');
+  if (!item || currentView !== 'files') return;
+  const entry = entries.find((candidate) => candidate.path === item.dataset.entryPath);
+  if (entry) openEntry(entry);
+});
+
+window.addEventListener('resize', closeContextMenu);
+window.addEventListener('blur', closeContextMenu);
+document.addEventListener('scroll', closeContextMenu, true);
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  closeContextMenu();
+  closeRenameDialog();
+  closeDeleteDialog();
 });
 
 document.querySelector('#gallery-back')!.addEventListener('click', () => void navigate({ view: 'gallery' }));
@@ -1207,6 +1462,76 @@ document.querySelector<HTMLFormElement>('#folder-form')!.addEventListener('submi
     button.textContent = '创建';
   }
 });
+
+document.querySelector<HTMLFormElement>('#rename-form')!.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!renameEntry) return;
+  const currentEntry = renameEntry;
+  const input = document.querySelector<HTMLInputElement>('#rename-name')!;
+  const button = document.querySelector<HTMLButtonElement>('#rename-button')!;
+  const name = input.value.trim();
+  if (!name) {
+    input.focus();
+    showToast('请输入新名称', true);
+    return;
+  }
+  button.disabled = true;
+  button.textContent = '保存中…';
+  try {
+    const result = await api<{ path: string }>('/api/entries/rename', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: currentEntry.path, name }),
+    });
+    replaceFavoritePrefix(currentEntry.path, result.path);
+    if (clipboard &&
+      (clipboard.entry.path === currentEntry.path || clipboard.entry.path.startsWith(`${currentEntry.path}/`))) {
+      const updatedPath = `${result.path}${clipboard.entry.path.slice(currentEntry.path.length)}`;
+      clipboard.entry = {
+        ...clipboard.entry,
+        path: updatedPath,
+        name: clipboard.entry.path === currentEntry.path ? name : clipboard.entry.name,
+      };
+      renderClipboard();
+    }
+    closeRenameDialog();
+    showToast(`已重命名为“${name}”`);
+    await loadDirectory();
+  } catch (error) {
+    showToast(messageOf(error), true);
+    input.focus();
+    input.select();
+  } finally {
+    button.disabled = false;
+    button.textContent = '保存';
+  }
+});
+
+async function confirmDeleteEntry() {
+  if (!deleteEntry) return;
+  const currentEntry = deleteEntry;
+  const button = document.querySelector<HTMLButtonElement>('#delete-button')!;
+  button.disabled = true;
+  button.textContent = '删除中…';
+  try {
+    await api<void>(`/api/entries?path=${encodeURIComponent(currentEntry.path)}`, {
+      method: 'DELETE',
+    });
+    replaceFavoritePrefix(currentEntry.path, null);
+    if (clipboard &&
+      (clipboard.entry.path === currentEntry.path || clipboard.entry.path.startsWith(`${currentEntry.path}/`))) {
+      clearClipboard();
+    }
+    closeDeleteDialog();
+    showToast(`“${currentEntry.name}”已删除`);
+    await loadDirectory();
+  } catch (error) {
+    showToast(messageOf(error), true);
+  } finally {
+    button.disabled = false;
+    button.textContent = '删除';
+  }
+}
 
 function showToast(message: string, error = false) {
   const toast = document.querySelector<HTMLDivElement>('#toast')!;

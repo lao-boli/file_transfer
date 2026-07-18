@@ -27,4 +27,56 @@ void main() {
       throwsA(isA<FormatException>()),
     );
   });
+
+  test('支持重命名复制移动和递归删除', () async {
+    final root = await Directory.systemTemp.createTemp('file-transfer-actions');
+    addTearDown(() => root.delete(recursive: true));
+    final service = FileSystemService(rootPath: root.path);
+
+    await Directory('${root.path}/来源/子目录').create(recursive: true);
+    await File('${root.path}/来源/子目录/内容.txt').writeAsString('hello');
+    await File('${root.path}/单独文件.txt').writeAsString('file');
+    await Directory('${root.path}/目标').create();
+
+    final renamed = await service.renameEntry(
+      path: '/来源',
+      newName: '已重命名',
+    );
+    expect(renamed, '/已重命名');
+
+    final copied = await service.transferEntry(
+      sourcePath: renamed,
+      destinationPath: '/目标',
+      move: false,
+    );
+    expect(copied, '/目标/已重命名');
+    expect(
+      await File('${root.path}/目标/已重命名/子目录/内容.txt').readAsString(),
+      'hello',
+    );
+
+    final moved = await service.transferEntry(
+      sourcePath: '/单独文件.txt',
+      destinationPath: '/目标',
+      move: true,
+    );
+    expect(moved, '/目标/单独文件.txt');
+    expect(await File('${root.path}/单独文件.txt').exists(), isFalse);
+
+    await expectLater(
+      service.transferEntry(
+        sourcePath: '/已重命名',
+        destinationPath: '/已重命名/子目录',
+        move: false,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    await service.deleteEntry('/目标/已重命名');
+    expect(await Directory('${root.path}/目标/已重命名').exists(), isFalse);
+    await expectLater(
+      service.deleteEntry('/'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
 }

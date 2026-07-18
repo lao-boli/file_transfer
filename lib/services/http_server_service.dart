@@ -55,9 +55,13 @@ class HttpServerService {
     router.get('/api/status', _status);
     router.get('/api/files', _listFiles);
     router.post('/api/directories', _createDirectory);
+    router.put('/api/entries/rename', _renameEntry);
+    router.post('/api/entries/transfer', _transferEntry);
+    router.delete('/api/entries', _deleteEntry);
     router.post('/api/upload', _uploadFiles);
     router.post('/api/upload/conflicts', _uploadConflicts);
     router.get('/api/download', _downloadFile);
+    router.get('/api/open', _openFile);
     router.post('/api/download/batch', _batchDownload);
     router.get('/api/preview', _previewFile);
     router.get('/api/thumbnail', _fileThumbnail);
@@ -170,6 +174,48 @@ class HttpServerService {
     return _json(<String, dynamic>{'path': createdPath}, status: 201);
   }
 
+  Future<Response> _renameEntry(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final sourcePath = _files.normalizeVirtualPath(body['path'] as String?);
+    final renamedPath = await _files.renameEntry(
+      path: sourcePath,
+      newName: body['name'] as String? ?? '',
+    );
+    await _replaceFavoritePrefix(sourcePath, renamedPath);
+    return _json(<String, dynamic>{'path': renamedPath});
+  }
+
+  Future<Response> _transferEntry(Request request) async {
+    final body =
+        jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+    final sourcePath =
+        _files.normalizeVirtualPath(body['sourcePath'] as String?);
+    final destinationPath =
+        _files.normalizeVirtualPath(body['destinationPath'] as String?);
+    final operation = body['operation'] as String? ?? 'copy';
+    if (operation != 'copy' && operation != 'move') {
+      throw const FormatException('无效的文件操作方式');
+    }
+    final transferredPath = await _files.transferEntry(
+      sourcePath: sourcePath,
+      destinationPath: destinationPath,
+      move: operation == 'move',
+    );
+    if (operation == 'move') {
+      await _replaceFavoritePrefix(sourcePath, transferredPath);
+    }
+    return _json(<String, dynamic>{'path': transferredPath});
+  }
+
+  Future<Response> _deleteEntry(Request request) async {
+    final path =
+        _files.normalizeVirtualPath(request.url.queryParameters['path']);
+    await _files.deleteEntry(path);
+    await _removeFavoritePrefix(path);
+    return Response(204);
+  }
+
   Future<Response> _uploadFiles(Request request) async {
     final destinationPath = request.url.queryParameters['path'] ?? '/';
     final policy =
@@ -273,6 +319,14 @@ class HttpServerService {
     final file = File(_files.resolve(virtualPath));
     if (!await file.exists()) throw const FileSystemException('文件不存在');
     return _fileResponse(file, inline: false);
+  }
+
+  Future<Response> _openFile(Request request) async {
+    final virtualPath = request.url.queryParameters['path'];
+    if (virtualPath == null) throw const FormatException('缺少文件路径');
+    final file = File(_files.resolve(virtualPath));
+    if (!await file.exists()) throw const FileSystemException('文件不存在');
+    return _fileResponse(file, inline: true);
   }
 
   Future<Response> _previewFile(Request request) async {
@@ -542,6 +596,35 @@ class HttpServerService {
         .toList();
     final updated = await _settingsRepository.update(favoritePaths: favorites);
     return _json(<String, dynamic>{'favoritePaths': updated.favoritePaths});
+  }
+
+  Future<void> _replaceFavoritePrefix(
+      String sourcePath, String targetPath) async {
+    final settings = await _settingsRepository.load();
+    var changed = false;
+    final favorites = settings.favoritePaths
+        .map((favorite) {
+          if (favorite == sourcePath || favorite.startsWith('$sourcePath/')) {
+            changed = true;
+            return '$targetPath${favorite.substring(sourcePath.length)}';
+          }
+          return favorite;
+        })
+        .toSet()
+        .toList();
+    if (changed) {
+      await _settingsRepository.update(favoritePaths: favorites);
+    }
+  }
+
+  Future<void> _removeFavoritePrefix(String path) async {
+    final settings = await _settingsRepository.load();
+    final favorites = settings.favoritePaths
+        .where((favorite) => favorite != path && !favorite.startsWith('$path/'))
+        .toList();
+    if (favorites.length != settings.favoritePaths.length) {
+      await _settingsRepository.update(favoritePaths: favorites);
+    }
   }
 
   Future<Response> _staticAsset(Request request, String ignored) async {
