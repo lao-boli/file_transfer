@@ -13,6 +13,13 @@ const Set<String> uploadConflictPolicies = <String>{
   uploadConflictSkip,
 };
 
+const String zipExtractCurrentDirectory = 'current';
+const String zipExtractArchiveDirectory = 'archive';
+const Set<String> zipExtractDestinations = <String>{
+  zipExtractCurrentDirectory,
+  zipExtractArchiveDirectory,
+};
+
 const String defaultLocalHostName = 'fs';
 const String defaultReceiveDirectory = '/Download/FileTransfer';
 
@@ -76,6 +83,8 @@ class AppSettings {
   bool askReceiveDirectory = false;
 
   bool autoExtractZip = false;
+
+  String zipExtractDestination = zipExtractArchiveDirectory;
 
   bool deleteZipAfterExtract = false;
 }

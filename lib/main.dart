@@ -540,6 +540,7 @@ class _SettingsPanel extends HookConsumerWidget {
     );
     final askReceiveDirectory = useState(settings.askReceiveDirectory);
     final autoExtractZip = useState(settings.autoExtractZip);
+    final zipExtractDestination = useState(settings.zipExtractDestination);
     final deleteZipAfterExtract = useState(settings.deleteZipAfterExtract);
     final saving = useState(false);
 
@@ -627,65 +628,58 @@ class _SettingsPanel extends HookConsumerWidget {
               ),
         ),
         const SizedBox(height: 12),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.folder_copy_outlined),
-          title: const Text('文件接收目录'),
-          subtitle: Text(receiveDirectory.value),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () async {
-            final selected = await showReceiveDirectoryPicker(
-              context: context,
-              ref: ref,
-              initialPath: receiveDirectory.value,
-              quickPaths: receiveDirectories.value,
-              onSavePath: (path) async {
-                final paths = <String>{
-                  ...receiveDirectories.value,
-                  path,
-                }.toList();
-                receiveDirectories.value = paths;
-                settings.receiveDirectories = paths;
-                await ref
-                    .read(settingsRepositoryProvider)
-                    .update(receiveDirectories: paths);
-              },
-            );
-            if (selected != null) {
-              receiveDirectory.value = selected;
-              receiveDirectories.value = <String>{
-                ...receiveDirectories.value,
-                selected,
-              }.toList();
-            }
-          },
-        ),
-        if (receiveDirectories.value.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: receiveDirectories.value.map((path) {
-              return InputChip(
-                avatar: const Icon(Icons.folder_outlined, size: 17),
-                label: Text(path),
-                selected: receiveDirectory.value == path,
-                onPressed: () => receiveDirectory.value = path,
-                onDeleted: receiveDirectories.value.length > 1
-                    ? () {
-                        final paths = receiveDirectories.value
-                            .where((item) => item != path)
-                            .toList();
-                        receiveDirectories.value = paths;
-                        if (receiveDirectory.value == path) {
-                          receiveDirectory.value = paths.first;
-                        }
-                      }
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: receiveDirectories.value.contains(receiveDirectory.value)
+                    ? receiveDirectory.value
                     : null,
-              );
-            }).toList(),
-          ),
-        ],
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: '默认文件接收目录',
+                  prefixIcon: Icon(Icons.folder_copy_outlined),
+                ),
+                items: receiveDirectories.value
+                    .map(
+                      (path) => DropdownMenuItem<String>(
+                        value: path,
+                        child: Text(
+                          path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (path) {
+                  if (path != null) receiveDirectory.value = path;
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: '管理接收目录',
+              onPressed: () async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReceiveDirectoryManagerPage(
+                      directories: receiveDirectories.value,
+                      currentDirectory: receiveDirectory.value,
+                    ),
+                  ),
+                );
+                final updated =
+                    await ref.read(settingsRepositoryProvider).load();
+                receiveDirectory.value = updated.receiveDirectory;
+                receiveDirectories.value =
+                    List<String>.of(updated.receiveDirectories);
+              },
+              icon: const Icon(Icons.tune_rounded),
+            ),
+          ],
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('每次接收文件时选择目录'),
@@ -696,12 +690,33 @@ class _SettingsPanel extends HookConsumerWidget {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('接收 ZIP 后自动解压'),
-          subtitle: const Text('解压到接收目录下的同名文件夹'),
+          subtitle: const Text('可选择直接解压到接收目录，或创建压缩包同名目录'),
           value: autoExtractZip.value,
           onChanged: (value) {
             autoExtractZip.value = value;
             if (!value) deleteZipAfterExtract.value = false;
           },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SegmentedButton<String>(
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment<String>(
+                value: zipExtractCurrentDirectory,
+                label: Text('当前目录'),
+                icon: Icon(Icons.folder_open_rounded),
+              ),
+              ButtonSegment<String>(
+                value: zipExtractArchiveDirectory,
+                label: Text('压缩包名称目录'),
+                icon: Icon(Icons.create_new_folder_outlined),
+              ),
+            ],
+            selected: <String>{zipExtractDestination.value},
+            onSelectionChanged: autoExtractZip.value
+                ? (selection) => zipExtractDestination.value = selection.first
+                : null,
+          ),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -734,20 +749,35 @@ class _SettingsPanel extends HookConsumerWidget {
                     return;
                   }
                   saving.value = true;
-                  await ref.read(settingsRepositoryProvider).update(
-                        port: port,
-                        localHostName: localHostName,
-                        restoreLastPath: restoreLastPath.value,
-                        defaultPath: pathController.text.trim().isEmpty
-                            ? '/'
-                            : pathController.text.trim(),
-                        uploadConflictPolicy: uploadConflictPolicy.value,
-                        receiveDirectory: receiveDirectory.value,
-                        receiveDirectories: receiveDirectories.value,
-                        askReceiveDirectory: askReceiveDirectory.value,
-                        autoExtractZip: autoExtractZip.value,
-                        deleteZipAfterExtract: deleteZipAfterExtract.value,
-                      );
+                  final updated =
+                      await ref.read(settingsRepositoryProvider).update(
+                            port: port,
+                            localHostName: localHostName,
+                            restoreLastPath: restoreLastPath.value,
+                            defaultPath: pathController.text.trim().isEmpty
+                                ? '/'
+                                : pathController.text.trim(),
+                            uploadConflictPolicy: uploadConflictPolicy.value,
+                            receiveDirectory: receiveDirectory.value,
+                            receiveDirectories: receiveDirectories.value,
+                            askReceiveDirectory: askReceiveDirectory.value,
+                            autoExtractZip: autoExtractZip.value,
+                            zipExtractDestination: zipExtractDestination.value,
+                            deleteZipAfterExtract: deleteZipAfterExtract.value,
+                          );
+                  settings
+                    ..port = updated.port
+                    ..localHostName = updated.localHostName
+                    ..restoreLastPath = updated.restoreLastPath
+                    ..defaultPath = updated.defaultPath
+                    ..uploadConflictPolicy = updated.uploadConflictPolicy
+                    ..receiveDirectory = updated.receiveDirectory
+                    ..receiveDirectories =
+                        List<String>.of(updated.receiveDirectories)
+                    ..askReceiveDirectory = updated.askReceiveDirectory
+                    ..autoExtractZip = updated.autoExtractZip
+                    ..zipExtractDestination = updated.zipExtractDestination
+                    ..deleteZipAfterExtract = updated.deleteZipAfterExtract;
                   saving.value = false;
                   if (context.mounted) {
                     ScaffoldMessenger.of(context)

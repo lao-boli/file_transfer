@@ -51,6 +51,9 @@ class SettingsRepository {
       if (settings.receiveDirectories.isEmpty) {
         settings.receiveDirectories = <String>[defaultReceiveDirectory];
       }
+      if (!zipExtractDestinations.contains(settings.zipExtractDestination)) {
+        settings.zipExtractDestination = zipExtractArchiveDirectory;
+      }
       if (!settings.autoExtractZip) settings.deleteZipAfterExtract = false;
       return settings;
     }
@@ -77,6 +80,7 @@ class SettingsRepository {
     List<String>? receiveDirectories,
     bool? askReceiveDirectory,
     bool? autoExtractZip,
+    String? zipExtractDestination,
     bool? deleteZipAfterExtract,
   }) async {
     final settings = await load();
@@ -128,6 +132,16 @@ class SettingsRepository {
       settings.askReceiveDirectory = askReceiveDirectory;
     }
     if (autoExtractZip != null) settings.autoExtractZip = autoExtractZip;
+    if (zipExtractDestination != null) {
+      if (!zipExtractDestinations.contains(zipExtractDestination)) {
+        throw ArgumentError.value(
+          zipExtractDestination,
+          'zipExtractDestination',
+          '无效的 ZIP 解压目标',
+        );
+      }
+      settings.zipExtractDestination = zipExtractDestination;
+    }
     if (deleteZipAfterExtract != null) {
       settings.deleteZipAfterExtract = deleteZipAfterExtract;
     }

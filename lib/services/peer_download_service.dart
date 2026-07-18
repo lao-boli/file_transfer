@@ -82,6 +82,7 @@ class PeerDownloadService {
     required PeerDownloadRequest request,
     required String destinationPath,
     required bool autoExtractZip,
+    required bool extractZipToArchiveDirectory,
     required bool deleteZipAfterExtract,
     required void Function(PeerDownloadProgress progress) onProgress,
   }) async {
@@ -122,10 +123,12 @@ class PeerDownloadService {
       if (!autoExtractZip || p.extension(file.path).toLowerCase() != '.zip') {
         return PeerDownloadResult(filePath: file.path);
       }
-      final extractionDirectory = await _availableDirectory(
-        destination,
-        p.basenameWithoutExtension(file.path),
-      );
+      final extractionDirectory = extractZipToArchiveDirectory
+          ? await _availableDirectory(
+              destination,
+              p.basenameWithoutExtension(file.path),
+            )
+          : destination;
       final input = InputFileStream(file.path);
       try {
         final archive = ZipDecoder().decodeBuffer(input);

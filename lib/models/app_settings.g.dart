@@ -86,6 +86,11 @@ const AppSettingsSchema = CollectionSchema(
       id: 13,
       name: r'uploadConflictPolicy',
       type: IsarType.string,
+    ),
+    r'zipExtractDestination': PropertySchema(
+      id: 14,
+      name: r'zipExtractDestination',
+      type: IsarType.string,
     )
   },
   estimateSize: _appSettingsEstimateSize,
@@ -135,6 +140,7 @@ int _appSettingsEstimateSize(
   }
   bytesCount += 3 + object.receiveDirectory.length * 3;
   bytesCount += 3 + object.uploadConflictPolicy.length * 3;
+  bytesCount += 3 + object.zipExtractDestination.length * 3;
   return bytesCount;
 }
 
@@ -158,6 +164,7 @@ void _appSettingsSerialize(
   writer.writeString(offsets[11], object.receiveDirectory);
   writer.writeBool(offsets[12], object.restoreLastPath);
   writer.writeString(offsets[13], object.uploadConflictPolicy);
+  writer.writeString(offsets[14], object.zipExtractDestination);
 }
 
 AppSettings _appSettingsDeserialize(
@@ -182,6 +189,7 @@ AppSettings _appSettingsDeserialize(
   object.receiveDirectory = reader.readString(offsets[11]);
   object.restoreLastPath = reader.readBool(offsets[12]);
   object.uploadConflictPolicy = reader.readString(offsets[13]);
+  object.zipExtractDestination = reader.readString(offsets[14]);
   return object;
 }
 
@@ -219,6 +227,8 @@ P _appSettingsDeserializeProp<P>(
     case 12:
       return (reader.readBool(offset)) as P;
     case 13:
+      return (reader.readString(offset)) as P;
+    case 14:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1955,6 +1965,143 @@ extension AppSettingsQueryFilter
       ));
     });
   }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'zipExtractDestination',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'zipExtractDestination',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationMatches(String pattern,
+          {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'zipExtractDestination',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'zipExtractDestination',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      zipExtractDestinationIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'zipExtractDestination',
+        value: '',
+      ));
+    });
+  }
 }
 
 extension AppSettingsQueryObject
@@ -2106,6 +2253,20 @@ extension AppSettingsQuerySortBy
       sortByUploadConflictPolicyDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'uploadConflictPolicy', Sort.desc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      sortByZipExtractDestination() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'zipExtractDestination', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      sortByZipExtractDestinationDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'zipExtractDestination', Sort.desc);
     });
   }
 }
@@ -2267,6 +2428,20 @@ extension AppSettingsQuerySortThenBy
       return query.addSortBy(r'uploadConflictPolicy', Sort.desc);
     });
   }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      thenByZipExtractDestination() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'zipExtractDestination', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterSortBy>
+      thenByZipExtractDestinationDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'zipExtractDestination', Sort.desc);
+    });
+  }
 }
 
 extension AppSettingsQueryWhereDistinct
@@ -2365,6 +2540,14 @@ extension AppSettingsQueryWhereDistinct
       distinctByUploadConflictPolicy({bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'uploadConflictPolicy',
+          caseSensitive: caseSensitive);
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QDistinct>
+      distinctByZipExtractDestination({bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'zipExtractDestination',
           caseSensitive: caseSensitive);
     });
   }
@@ -2467,6 +2650,13 @@ extension AppSettingsQueryProperty
       uploadConflictPolicyProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'uploadConflictPolicy');
+    });
+  }
+
+  QueryBuilder<AppSettings, String, QQueryOperations>
+      zipExtractDestinationProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'zipExtractDestination');
     });
   }
 }
