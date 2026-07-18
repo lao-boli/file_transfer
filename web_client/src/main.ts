@@ -1,5 +1,11 @@
 import './style.css';
 
+declare global {
+  interface Window {
+    FileTransferMobile?: { postMessage(message: string): void };
+  }
+}
+
 type FileEntry = {
   name: string;
   path: string;
@@ -754,7 +760,7 @@ async function downloadSelected(mode: 'separate' | 'zip') {
       for (let index = 0; index < result.downloads.length; index++) {
         await downloadWithProgress(result.downloads[index], basename(paths[index]) || `文件-${index + 1}`, basename(paths[index]) || '下载文件');
       }
-      showToast(`已下载 ${result.downloads.length} 个文件`);
+      showToast(usingMobileReceiver() ? `已加入 ${result.downloads.length} 个接收任务` : `已下载 ${result.downloads.length} 个文件`);
       return;
     }
     await downloadWithProgress('/api/download/batch', `手机文件-${Date.now()}.zip`, '打包下载文件', {
@@ -762,7 +768,7 @@ async function downloadSelected(mode: 'separate' | 'zip') {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paths, mode }),
     });
-    showToast('ZIP 压缩包已下载');
+    showToast(usingMobileReceiver() ? 'ZIP 已加入手机接收任务' : 'ZIP 压缩包已下载');
   } catch (error) { showToast(messageOf(error), true); }
 }
 
@@ -779,7 +785,7 @@ async function downloadGallerySelected(mode: 'separate' | 'zip') {
         const photo = galleryPhotos.find((item) => item.id === ids[index]);
         await downloadWithProgress(result.downloads[index], photo?.name ?? `照片-${index + 1}.jpg`, photo?.name ?? '下载照片');
       }
-      showToast(`已下载 ${result.downloads.length} 张照片`);
+      showToast(usingMobileReceiver() ? `已加入 ${result.downloads.length} 个接收任务` : `已下载 ${result.downloads.length} 张照片`);
       return;
     }
     await downloadWithProgress('/api/gallery/download/batch', `手机相册-${Date.now()}.zip`, '打包下载照片', {
@@ -787,7 +793,7 @@ async function downloadGallerySelected(mode: 'separate' | 'zip') {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids: [...gallerySelected], mode }),
     });
-    showToast('相册 ZIP 已下载');
+    showToast(usingMobileReceiver() ? '相册 ZIP 已加入手机接收任务' : '相册 ZIP 已下载');
   } catch (error) {
     showToast(messageOf(error), true);
   }
@@ -816,6 +822,18 @@ async function uploadGroup(
 }
 
 async function downloadWithProgress(url: string, filename: string, label: string, options?: RequestInit) {
+  if (usingMobileReceiver()) {
+    window.FileTransferMobile!.postMessage(JSON.stringify({
+      type: 'download',
+      url: new URL(url, window.location.href).href,
+      filename,
+      label,
+      method: options?.method ?? 'GET',
+      headers: Object.fromEntries(new Headers(options?.headers).entries()),
+      body: typeof options?.body === 'string' ? options.body : null,
+    }));
+    return;
+  }
   const task = createTransferTask(label, filename, 0);
   try {
     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -844,6 +862,10 @@ async function downloadWithProgress(url: string, filename: string, label: string
     failTransferTask(task, messageOf(error));
     throw error;
   }
+}
+
+function usingMobileReceiver() {
+  return window.FileTransferMobile?.postMessage != null;
 }
 
 function resolveUploadConflicts(conflicts: UploadConflict[]) {

@@ -39,6 +39,10 @@ class FileSystemService {
     return '/${p.relative(normalized, from: rootPath).replaceAll('\\', '/')}';
   }
 
+  Future<Directory> ensureDirectory(String virtualPath) {
+    return Directory(resolve(virtualPath)).create(recursive: true);
+  }
+
   Future<Map<String, dynamic>> listDirectory({
     required String path,
     String search = '',

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/models/text_message.dart';
+import 'package:file_transfer/peer_transfer_page.dart';
 import 'package:file_transfer/providers/app_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -86,6 +87,7 @@ class HomePage extends HookConsumerWidget {
           }
         }
         if (permissionGranted.value) {
+          await ref.read(peerDownloadServiceProvider).ensureDefaultDirectory();
           await ref.read(serverControllerProvider.notifier).start();
         }
       });
@@ -94,7 +96,9 @@ class HomePage extends HookConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(<String>['浏览器访问', '系统配置', '文本消息'][currentTab.value]),
+        title: Text(
+          <String>['浏览器访问', '手机互传', '系统配置', '文本消息'][currentTab.value],
+        ),
         actions: currentTab.value == 0
             ? <Widget>[
                 Padding(
@@ -121,6 +125,11 @@ class HomePage extends HookConsumerWidget {
               },
             ),
             settings.when(
+              data: (value) => PeerTransferPage(settings: value),
+              error: (error, _) => Center(child: Text('互传配置加载失败：$error')),
+              loading: () => const Center(child: CircularProgressIndicator()),
+            ),
+            settings.when(
               data: (value) => ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: <Widget>[_SettingsPanel(settings: value)],
@@ -140,6 +149,11 @@ class HomePage extends HookConsumerWidget {
             icon: Icon(Icons.language_rounded),
             selectedIcon: Icon(Icons.language),
             label: '浏览器访问',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.swap_horiz_rounded),
+            selectedIcon: Icon(Icons.swap_horizontal_circle_rounded),
+            label: '手机互传',
           ),
           NavigationDestination(
             icon: Icon(Icons.tune_rounded),
@@ -485,6 +499,10 @@ class _SettingsPanel extends HookConsumerWidget {
         useTextEditingController(text: settings.localHostName);
     final pathController = useTextEditingController(text: settings.defaultPath);
     final uploadConflictPolicy = useState(settings.uploadConflictPolicy);
+    final receiveDirectory = useState(settings.receiveDirectory);
+    final askReceiveDirectory = useState(settings.askReceiveDirectory);
+    final autoExtractZip = useState(settings.autoExtractZip);
+    final deleteZipAfterExtract = useState(settings.deleteZipAfterExtract);
     final saving = useState(false);
 
     return Column(
@@ -561,6 +579,57 @@ class _SettingsPanel extends HookConsumerWidget {
               )
               .toList(),
         ),
+        const SizedBox(height: 24),
+        Text('手机互传接收设置', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          '默认接收目录不存在时会自动创建。开启每次选择后，每个接收任务开始前都会询问保存位置。',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+        const SizedBox(height: 12),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.folder_copy_outlined),
+          title: const Text('文件接收目录'),
+          subtitle: Text(receiveDirectory.value),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            final selected = await showReceiveDirectoryPicker(
+              context,
+              ref,
+              receiveDirectory.value,
+            );
+            if (selected != null) receiveDirectory.value = selected;
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('每次接收文件时选择目录'),
+          subtitle: const Text('适合按任务分别保存到不同位置'),
+          value: askReceiveDirectory.value,
+          onChanged: (value) => askReceiveDirectory.value = value,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('接收 ZIP 后自动解压'),
+          subtitle: const Text('解压到接收目录下的同名文件夹'),
+          value: autoExtractZip.value,
+          onChanged: (value) {
+            autoExtractZip.value = value;
+            if (!value) deleteZipAfterExtract.value = false;
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('解压后删除 ZIP'),
+          subtitle: const Text('仅在自动解压成功后删除原压缩包'),
+          value: deleteZipAfterExtract.value,
+          onChanged: autoExtractZip.value
+              ? (value) => deleteZipAfterExtract.value = value
+              : null,
+        ),
         const SizedBox(height: 18),
         FilledButton(
           onPressed: saving.value
@@ -591,6 +660,10 @@ class _SettingsPanel extends HookConsumerWidget {
                             ? '/'
                             : pathController.text.trim(),
                         uploadConflictPolicy: uploadConflictPolicy.value,
+                        receiveDirectory: receiveDirectory.value,
+                        askReceiveDirectory: askReceiveDirectory.value,
+                        autoExtractZip: autoExtractZip.value,
+                        deleteZipAfterExtract: deleteZipAfterExtract.value,
                       );
                   ref.invalidate(settingsProvider);
                   saving.value = false;

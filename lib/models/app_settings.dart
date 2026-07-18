@@ -14,6 +14,7 @@ const Set<String> uploadConflictPolicies = <String>{
 };
 
 const String defaultLocalHostName = 'fs';
+const String defaultReceiveDirectory = '/Download/FileTransfer';
 
 String normalizeLocalHostName(String value) {
   final normalized = value.trim().toLowerCase().replaceFirst(
@@ -26,6 +27,24 @@ String normalizeLocalHostName(String value) {
     );
   }
   return normalized;
+}
+
+String normalizePeerAddress(String value) {
+  var normalized = value.trim();
+  if (normalized.isEmpty) throw const FormatException('请输入对方手机的 IP 或域名');
+  if (!normalized.contains('://')) normalized = 'http://$normalized';
+  final uri = Uri.tryParse(normalized);
+  if (uri == null ||
+      uri.host.isEmpty ||
+      !<String>{'http', 'https'}.contains(uri.scheme)) {
+    throw const FormatException('请输入有效的 HTTP 地址');
+  }
+  final port = uri.hasPort ? uri.port : 8080;
+  return Uri(
+    scheme: uri.scheme,
+    host: uri.host,
+    port: port,
+  ).toString().replaceFirst(RegExp(r'/$'), '');
 }
 
 @collection
@@ -45,4 +64,16 @@ class AppSettings {
   String uploadConflictPolicy = uploadConflictAsk;
 
   List<String> favoritePaths = <String>['/Download', '/DCIM', '/Pictures'];
+
+  List<String> peerAddresses = <String>[];
+
+  String lastPeerAddress = '';
+
+  String receiveDirectory = defaultReceiveDirectory;
+
+  bool askReceiveDirectory = false;
+
+  bool autoExtractZip = false;
+
+  bool deleteZipAfterExtract = false;
 }

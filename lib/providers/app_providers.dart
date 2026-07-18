@@ -8,6 +8,7 @@ import 'package:file_transfer/services/file_system_service.dart';
 import 'package:file_transfer/services/http_server_service.dart';
 import 'package:file_transfer/services/lan_domain_service.dart';
 import 'package:file_transfer/services/media_gallery_service.dart';
+import 'package:file_transfer/services/peer_download_service.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:isar/isar.dart';
 
@@ -27,6 +28,10 @@ final fileSystemServiceProvider = Provider<FileSystemService>(
 
 final mediaGalleryServiceProvider = Provider<MediaGalleryService>(
   (ref) => MediaGalleryService(),
+);
+
+final peerDownloadServiceProvider = Provider<PeerDownloadService>(
+  (ref) => PeerDownloadService(ref.watch(fileSystemServiceProvider)),
 );
 
 final lanDomainServiceProvider = Provider<LanDomainService>(

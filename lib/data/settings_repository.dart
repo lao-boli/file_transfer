@@ -19,6 +19,29 @@ class SettingsRepository {
         settings.uploadConflictPolicy = uploadConflictAsk;
         await save(settings);
       }
+      settings.peerAddresses = settings.peerAddresses
+          .map((value) {
+            try {
+              return normalizePeerAddress(value);
+            } on FormatException {
+              return '';
+            }
+          })
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList();
+      if (settings.lastPeerAddress.isNotEmpty) {
+        try {
+          settings.lastPeerAddress =
+              normalizePeerAddress(settings.lastPeerAddress);
+        } on FormatException {
+          settings.lastPeerAddress = '';
+        }
+      }
+      if (!settings.receiveDirectory.startsWith('/')) {
+        settings.receiveDirectory = defaultReceiveDirectory;
+      }
+      if (!settings.autoExtractZip) settings.deleteZipAfterExtract = false;
       return settings;
     }
     final initial = AppSettings();
@@ -38,6 +61,12 @@ class SettingsRepository {
     String? lastPath,
     String? uploadConflictPolicy,
     List<String>? favoritePaths,
+    List<String>? peerAddresses,
+    String? lastPeerAddress,
+    String? receiveDirectory,
+    bool? askReceiveDirectory,
+    bool? autoExtractZip,
+    bool? deleteZipAfterExtract,
   }) async {
     final settings = await load();
     if (port != null) settings.port = port;
@@ -58,6 +87,29 @@ class SettingsRepository {
       settings.uploadConflictPolicy = uploadConflictPolicy;
     }
     if (favoritePaths != null) settings.favoritePaths = favoritePaths;
+    if (peerAddresses != null) {
+      settings.peerAddresses =
+          peerAddresses.map(normalizePeerAddress).toSet().toList();
+    }
+    if (lastPeerAddress != null) {
+      settings.lastPeerAddress = lastPeerAddress.trim().isEmpty
+          ? ''
+          : normalizePeerAddress(lastPeerAddress);
+    }
+    if (receiveDirectory != null) {
+      if (!receiveDirectory.startsWith('/')) {
+        throw const FormatException('接收目录必须位于手机共享存储中');
+      }
+      settings.receiveDirectory = receiveDirectory;
+    }
+    if (askReceiveDirectory != null) {
+      settings.askReceiveDirectory = askReceiveDirectory;
+    }
+    if (autoExtractZip != null) settings.autoExtractZip = autoExtractZip;
+    if (deleteZipAfterExtract != null) {
+      settings.deleteZipAfterExtract = deleteZipAfterExtract;
+    }
+    if (!settings.autoExtractZip) settings.deleteZipAfterExtract = false;
     await save(settings);
     return settings;
   }
