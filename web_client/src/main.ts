@@ -89,6 +89,7 @@ let currentPath = '/';
 let entries: FileEntry[] = [];
 let favorites: string[] = [];
 let selected = new Set<string>();
+let selectionAnchorPath: string | null = null;
 let search = '';
 let sort = 'name';
 let order = 'asc';
@@ -260,6 +261,7 @@ async function loadDirectory(path = currentPath) {
   emptyState.hidden = true;
   fileList.innerHTML = '';
   selected.clear();
+  selectionAnchorPath = null;
   renderSelection();
   try {
     const params = new URLSearchParams({ path, search, sort, order });
@@ -906,6 +908,7 @@ function showContextMenu(event: MouseEvent, entry: FileEntry) {
   event.preventDefault();
   if (!selected.has(entry.path)) {
     selected = new Set<string>([entry.path]);
+    selectionAnchorPath = entry.path;
     updateFileSelectionVisuals();
     renderSelection();
   }
@@ -1100,11 +1103,26 @@ document.addEventListener('click', (event) => {
   const entryItem = target.closest<HTMLElement>('[data-entry-path]');
   const isIndependentAction = target.closest('input, a, [data-preview], [data-download]');
   if (entryItem && !isIndependentAction && currentView === 'files') {
+    event.preventDefault();
     const path = entryItem.dataset.entryPath!;
-    if (event.ctrlKey || event.metaKey) {
+    const appendSelection = event.ctrlKey || event.metaKey;
+    const anchorIndex = selectionAnchorPath == null
+      ? -1
+      : entries.findIndex((entry) => entry.path === selectionAnchorPath);
+    const targetIndex = entries.findIndex((entry) => entry.path === path);
+    if (event.shiftKey && anchorIndex >= 0 && targetIndex >= 0) {
+      const rangeStart = Math.min(anchorIndex, targetIndex);
+      const rangeEnd = Math.max(anchorIndex, targetIndex);
+      const rangePaths = entries.slice(rangeStart, rangeEnd + 1).map((entry) => entry.path);
+      selected = appendSelection
+        ? new Set<string>([...selected, ...rangePaths])
+        : new Set<string>(rangePaths);
+    } else if (appendSelection) {
       selected.has(path) ? selected.delete(path) : selected.add(path);
+      selectionAnchorPath = path;
     } else {
       selected = new Set<string>([path]);
+      selectionAnchorPath = path;
     }
     updateFileSelectionVisuals();
     renderSelection();
@@ -1158,7 +1176,12 @@ document.addEventListener('click', (event) => {
     renderGalleryPhotos();
     renderGallerySelection();
   }
-  if (target.closest('[data-clear]')) { selected.clear(); updateFileSelectionVisuals(); renderSelection(); }
+  if (target.closest('[data-clear]')) {
+    selected.clear();
+    selectionAnchorPath = null;
+    updateFileSelectionVisuals();
+    renderSelection();
+  }
   if (target.closest('[data-close-preview]')) closePreview();
   if (target.closest('[data-root]')) void navigate({ view: 'files', path: '/' });
   if (target.closest('#sort-trigger')) {
@@ -1276,6 +1299,7 @@ document.addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
   if (target.matches('[data-select]')) {
     target.checked ? selected.add(target.dataset.select!) : selected.delete(target.dataset.select!);
+    selectionAnchorPath = target.dataset.select!;
     updateFileSelectionVisuals();
     renderSelection();
   }
@@ -1288,7 +1312,9 @@ document.addEventListener('change', (event) => {
 });
 
 document.querySelector<HTMLInputElement>('#select-all')!.addEventListener('change', (event) => {
-  selected = (event.target as HTMLInputElement).checked ? new Set(entries.map((entry) => entry.path)) : new Set();
+  const checked = (event.target as HTMLInputElement).checked;
+  selected = checked ? new Set(entries.map((entry) => entry.path)) : new Set();
+  selectionAnchorPath = checked ? entries[0]?.path ?? null : null;
   updateFileSelectionVisuals();
   renderSelection();
 });
