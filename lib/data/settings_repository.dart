@@ -41,6 +41,16 @@ class SettingsRepository {
       if (!settings.receiveDirectory.startsWith('/')) {
         settings.receiveDirectory = defaultReceiveDirectory;
       }
+      settings.receiveDirectories = settings.receiveDirectories
+          .where((value) => value.startsWith('/'))
+          .toSet()
+          .toList();
+      if (!settings.receiveDirectories.contains(settings.receiveDirectory)) {
+        settings.receiveDirectories.insert(0, settings.receiveDirectory);
+      }
+      if (settings.receiveDirectories.isEmpty) {
+        settings.receiveDirectories = <String>[defaultReceiveDirectory];
+      }
       if (!settings.autoExtractZip) settings.deleteZipAfterExtract = false;
       return settings;
     }
@@ -64,6 +74,7 @@ class SettingsRepository {
     List<String>? peerAddresses,
     String? lastPeerAddress,
     String? receiveDirectory,
+    List<String>? receiveDirectories,
     bool? askReceiveDirectory,
     bool? autoExtractZip,
     bool? deleteZipAfterExtract,
@@ -101,6 +112,17 @@ class SettingsRepository {
         throw const FormatException('接收目录必须位于手机共享存储中');
       }
       settings.receiveDirectory = receiveDirectory;
+    }
+    if (receiveDirectories != null) {
+      final normalized = receiveDirectories
+          .where((value) => value.startsWith('/'))
+          .toSet()
+          .toList();
+      if (!normalized.contains(settings.receiveDirectory)) {
+        normalized.insert(0, settings.receiveDirectory);
+      }
+      settings.receiveDirectories =
+          normalized.isEmpty ? <String>[defaultReceiveDirectory] : normalized;
     }
     if (askReceiveDirectory != null) {
       settings.askReceiveDirectory = askReceiveDirectory;

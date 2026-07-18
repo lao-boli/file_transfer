@@ -67,18 +67,23 @@ const AppSettingsSchema = CollectionSchema(
       name: r'port',
       type: IsarType.long,
     ),
-    r'receiveDirectory': PropertySchema(
+    r'receiveDirectories': PropertySchema(
       id: 10,
+      name: r'receiveDirectories',
+      type: IsarType.stringList,
+    ),
+    r'receiveDirectory': PropertySchema(
+      id: 11,
       name: r'receiveDirectory',
       type: IsarType.string,
     ),
     r'restoreLastPath': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'restoreLastPath',
       type: IsarType.bool,
     ),
     r'uploadConflictPolicy': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'uploadConflictPolicy',
       type: IsarType.string,
     )
@@ -121,6 +126,13 @@ int _appSettingsEstimateSize(
       bytesCount += value.length * 3;
     }
   }
+  bytesCount += 3 + object.receiveDirectories.length * 3;
+  {
+    for (var i = 0; i < object.receiveDirectories.length; i++) {
+      final value = object.receiveDirectories[i];
+      bytesCount += value.length * 3;
+    }
+  }
   bytesCount += 3 + object.receiveDirectory.length * 3;
   bytesCount += 3 + object.uploadConflictPolicy.length * 3;
   return bytesCount;
@@ -142,9 +154,10 @@ void _appSettingsSerialize(
   writer.writeString(offsets[7], object.localHostName);
   writer.writeStringList(offsets[8], object.peerAddresses);
   writer.writeLong(offsets[9], object.port);
-  writer.writeString(offsets[10], object.receiveDirectory);
-  writer.writeBool(offsets[11], object.restoreLastPath);
-  writer.writeString(offsets[12], object.uploadConflictPolicy);
+  writer.writeStringList(offsets[10], object.receiveDirectories);
+  writer.writeString(offsets[11], object.receiveDirectory);
+  writer.writeBool(offsets[12], object.restoreLastPath);
+  writer.writeString(offsets[13], object.uploadConflictPolicy);
 }
 
 AppSettings _appSettingsDeserialize(
@@ -165,9 +178,10 @@ AppSettings _appSettingsDeserialize(
   object.localHostName = reader.readString(offsets[7]);
   object.peerAddresses = reader.readStringList(offsets[8]) ?? [];
   object.port = reader.readLong(offsets[9]);
-  object.receiveDirectory = reader.readString(offsets[10]);
-  object.restoreLastPath = reader.readBool(offsets[11]);
-  object.uploadConflictPolicy = reader.readString(offsets[12]);
+  object.receiveDirectories = reader.readStringList(offsets[10]) ?? [];
+  object.receiveDirectory = reader.readString(offsets[11]);
+  object.restoreLastPath = reader.readBool(offsets[12]);
+  object.uploadConflictPolicy = reader.readString(offsets[13]);
   return object;
 }
 
@@ -199,10 +213,12 @@ P _appSettingsDeserializeProp<P>(
     case 9:
       return (reader.readLong(offset)) as P;
     case 10:
-      return (reader.readString(offset)) as P;
+      return (reader.readStringList(offset) ?? []) as P;
     case 11:
-      return (reader.readBool(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 12:
+      return (reader.readBool(offset)) as P;
+    case 13:
       return (reader.readString(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1432,6 +1448,233 @@ extension AppSettingsQueryFilter
   }
 
   QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementEqualTo(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementGreaterThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementLessThan(
+    String value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementBetween(
+    String lower,
+    String upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'receiveDirectories',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementContains(String value,
+          {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'receiveDirectories',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementMatches(String pattern,
+          {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'receiveDirectories',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'receiveDirectories',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesElementIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'receiveDirectories',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesLengthEqualTo(int length) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        length,
+        true,
+        length,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        0,
+        true,
+        0,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        0,
+        false,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesLengthLessThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        0,
+        true,
+        length,
+        include,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesLengthGreaterThan(
+    int length, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        length,
+        include,
+        999999,
+        true,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
+      receiveDirectoriesLengthBetween(
+    int lower,
+    int upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.listLength(
+        r'receiveDirectories',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<AppSettings, AppSettings, QAfterFilterCondition>
       receiveDirectoryEqualTo(
     String value, {
     bool caseSensitive = true,
@@ -2096,6 +2339,13 @@ extension AppSettingsQueryWhereDistinct
     });
   }
 
+  QueryBuilder<AppSettings, AppSettings, QDistinct>
+      distinctByReceiveDirectories() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'receiveDirectories');
+    });
+  }
+
   QueryBuilder<AppSettings, AppSettings, QDistinct> distinctByReceiveDirectory(
       {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
@@ -2190,6 +2440,13 @@ extension AppSettingsQueryProperty
   QueryBuilder<AppSettings, int, QQueryOperations> portProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'port');
+    });
+  }
+
+  QueryBuilder<AppSettings, List<String>, QQueryOperations>
+      receiveDirectoriesProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'receiveDirectories');
     });
   }
 

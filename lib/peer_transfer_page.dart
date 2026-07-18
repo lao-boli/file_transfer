@@ -12,13 +12,23 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 class PeerTransferPage extends HookConsumerWidget {
-  const PeerTransferPage({required this.settings, super.key});
+  const PeerTransferPage({
+    required this.settings,
+    required this.isFullscreen,
+    required this.onFullscreenChanged,
+    super.key,
+  });
 
   final AppSettings settings;
+  final bool isFullscreen;
+  final ValueChanged<bool> onFullscreenChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsRef = useRef(settings)..value = settings;
+    final savedAddresses = useState<List<String>>(
+      List<String>.of(settings.peerAddresses),
+    );
     final addressController = useTextEditingController(
       text: settings.lastPeerAddress.isNotEmpty
           ? settings.lastPeerAddress
@@ -30,6 +40,11 @@ class PeerTransferPage extends HookConsumerWidget {
     final downloadProgress = useState<PeerDownloadProgress?>(null);
     final downloadQueue = useRef<Future<void>>(Future<void>.value());
     final messageHandler = useRef<void Function(String)?>(null);
+
+    useEffect(() {
+      savedAddresses.value = List<String>.of(settings.peerAddresses);
+      return null;
+    }, <Object?>[settings.peerAddresses.join('\u0000')]);
 
     final controller = useMemoized(() {
       final value = WebViewController()
@@ -83,9 +98,20 @@ class PeerTransferPage extends HookConsumerWidget {
       var destinationPath = currentSettings.receiveDirectory;
       if (currentSettings.askReceiveDirectory) {
         final selected = await showReceiveDirectoryPicker(
-          context,
-          ref,
-          destinationPath,
+          context: context,
+          ref: ref,
+          initialPath: destinationPath,
+          quickPaths: currentSettings.receiveDirectories,
+          onSavePath: (path) async {
+            final paths = <String>{
+              ...settingsRef.value.receiveDirectories,
+              path,
+            }.toList();
+            settingsRef.value.receiveDirectories = paths;
+            await ref
+                .read(settingsRepositoryProvider)
+                .update(receiveDirectories: paths);
+          },
         );
         if (selected == null) return;
         destinationPath = selected;
@@ -135,15 +161,15 @@ class PeerTransferPage extends HookConsumerWidget {
         hasLoadedPage.value = true;
         await controller.loadRequest(Uri.parse(address));
         final addresses = save
-            ? <String>{...settingsRef.value.peerAddresses, address}.toList()
-            : settingsRef.value.peerAddresses;
+            ? <String>{...savedAddresses.value, address}.toList()
+            : savedAddresses.value;
+        savedAddresses.value = List<String>.of(addresses);
         settingsRef.value.peerAddresses = addresses;
         settingsRef.value.lastPeerAddress = address;
         await ref.read(settingsRepositoryProvider).update(
               peerAddresses: addresses,
               lastPeerAddress: address,
             );
-        ref.invalidate(settingsProvider);
       } on FormatException catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -154,83 +180,87 @@ class PeerTransferPage extends HookConsumerWidget {
     }
 
     Future<void> removeAddress(String address) async {
-      final addresses = settingsRef.value.peerAddresses
-          .where((item) => item != address)
-          .toList();
+      final addresses =
+          savedAddresses.value.where((item) => item != address).toList();
+      savedAddresses.value = List<String>.of(addresses);
       settingsRef.value.peerAddresses = addresses;
       await ref
           .read(settingsRepositoryProvider)
           .update(peerAddresses: addresses);
-      ref.invalidate(settingsProvider);
     }
 
     final progress = downloadProgress.value;
     return Column(
       children: <Widget>[
-        Material(
-          color: const Color(0xFFF4F7F4),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-            child: Column(
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        controller: addressController,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        keyboardType: TextInputType.url,
-                        textInputAction: TextInputAction.go,
-                        onSubmitted: openAddress,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          labelText: '对方手机 IP 或域名',
-                          hintText: '192.168.0.102:8080 或 redmi.local:8080',
-                          prefixIcon: Icon(Icons.lan_rounded),
+        if (!isFullscreen)
+          Material(
+            color: const Color(0xFFF4F7F4),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Column(
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          controller: addressController,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          keyboardType: TextInputType.url,
+                          textInputAction: TextInputAction.go,
+                          onSubmitted: openAddress,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: '对方手机 IP 或域名',
+                            hintText: '192.168.0.102:8080',
+                            prefixIcon: Icon(Icons.lan_rounded),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      tooltip: '连接',
-                      onPressed: () => openAddress(addressController.text),
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                    ),
-                    IconButton(
-                      tooltip: '保存地址',
-                      onPressed: () =>
-                          openAddress(addressController.text, save: true),
-                      icon: const Icon(Icons.bookmark_add_outlined),
+                      const SizedBox(width: 6),
+                      IconButton.filled(
+                        tooltip: '连接',
+                        onPressed: () => openAddress(addressController.text),
+                        icon: const Icon(Icons.arrow_forward_rounded),
+                      ),
+                      IconButton(
+                        tooltip: '保存地址',
+                        onPressed: () =>
+                            openAddress(addressController.text, save: true),
+                        icon: const Icon(Icons.bookmark_add_outlined),
+                      ),
+                    ],
+                  ),
+                  if (savedAddresses.value.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 34,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: savedAddresses.value.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (context, index) {
+                          final address = savedAddresses.value[index];
+                          return InputChip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(
+                              Icons.phone_android_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              address.replaceFirst(RegExp(r'^https?://'), ''),
+                            ),
+                            onPressed: () => openAddress(address),
+                            onDeleted: () => removeAddress(address),
+                          );
+                        },
+                      ),
                     ),
                   ],
-                ),
-                if (settings.peerAddresses.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: settings.peerAddresses.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 7),
-                      itemBuilder: (context, index) {
-                        final address = settings.peerAddresses[index];
-                        return InputChip(
-                          avatar:
-                              const Icon(Icons.phone_android_rounded, size: 17),
-                          label: Text(
-                              address.replaceFirst(RegExp(r'^https?://'), '')),
-                          onPressed: () => openAddress(address),
-                          onDeleted: () => removeAddress(address),
-                        );
-                      },
-                    ),
-                  ),
                 ],
-              ],
+              ),
             ),
           ),
-        ),
         if (progress != null)
           _DownloadProgressBar(progress: progress)
         else if (loadingProgress.value > 0 && loadingProgress.value < 100)
@@ -250,6 +280,26 @@ class PeerTransferPage extends HookConsumerWidget {
                           ),
                         ),
                       ),
+                    Positioned(
+                      top: isFullscreen
+                          ? MediaQuery.paddingOf(context).top + 8
+                          : 10,
+                      right: 10,
+                      child: Material(
+                        color: Colors.white.withValues(alpha: .92),
+                        elevation: 3,
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          tooltip: isFullscreen ? '退出全屏' : '全屏浏览',
+                          onPressed: () => onFullscreenChanged(!isFullscreen),
+                          icon: Icon(
+                            isFullscreen
+                                ? Icons.fullscreen_exit_rounded
+                                : Icons.fullscreen_rounded,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 )
               : const _PeerEmptyState(),
@@ -362,11 +412,13 @@ class _ConnectionError extends HookConsumerWidget {
   }
 }
 
-Future<String?> showReceiveDirectoryPicker(
-  BuildContext context,
-  WidgetRef ref,
-  String initialPath,
-) {
+Future<String?> showReceiveDirectoryPicker({
+  required BuildContext context,
+  required WidgetRef ref,
+  required String initialPath,
+  required List<String> quickPaths,
+  Future<void> Function(String path)? onSavePath,
+}) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -374,15 +426,25 @@ Future<String?> showReceiveDirectoryPicker(
     showDragHandle: true,
     builder: (_) => FractionallySizedBox(
       heightFactor: .9,
-      child: _ReceiveDirectoryPicker(initialPath: initialPath),
+      child: _ReceiveDirectoryPicker(
+        initialPath: initialPath,
+        quickPaths: quickPaths,
+        onSavePath: onSavePath,
+      ),
     ),
   );
 }
 
 class _ReceiveDirectoryPicker extends HookConsumerWidget {
-  const _ReceiveDirectoryPicker({required this.initialPath});
+  const _ReceiveDirectoryPicker({
+    required this.initialPath,
+    required this.quickPaths,
+    this.onSavePath,
+  });
 
   final String initialPath;
+  final List<String> quickPaths;
+  final Future<void> Function(String path)? onSavePath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -391,6 +453,7 @@ class _ReceiveDirectoryPicker extends HookConsumerWidget {
     final loading = useState(true);
     final error = useState<String?>(null);
     final refreshToken = useState(0);
+    final savedPaths = useState<List<String>>(List<String>.of(quickPaths));
 
     useEffect(() {
       var active = true;
@@ -462,6 +525,17 @@ class _ReceiveDirectoryPicker extends HookConsumerWidget {
       }
     }
 
+    Future<void> saveCurrentPath() async {
+      if (savedPaths.value.contains(currentPath.value)) return;
+      savedPaths.value = <String>[...savedPaths.value, currentPath.value];
+      await onSavePath?.call(currentPath.value);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('接收目录已保存为快捷选项')),
+        );
+      }
+    }
+
     final parent =
         currentPath.value == '/' ? null : p.posix.dirname(currentPath.value);
     return Column(
@@ -487,6 +561,19 @@ class _ReceiveDirectoryPicker extends HookConsumerWidget {
                 ),
               ),
               IconButton(
+                tooltip: savedPaths.value.contains(currentPath.value)
+                    ? '已保存为快捷目录'
+                    : '保存为快捷目录',
+                onPressed: savedPaths.value.contains(currentPath.value)
+                    ? null
+                    : saveCurrentPath,
+                icon: Icon(
+                  savedPaths.value.contains(currentPath.value)
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_add_outlined,
+                ),
+              ),
+              IconButton(
                 tooltip: '新建文件夹',
                 onPressed: createFolder,
                 icon: const Icon(Icons.create_new_folder_outlined),
@@ -494,6 +581,27 @@ class _ReceiveDirectoryPicker extends HookConsumerWidget {
             ],
           ),
         ),
+        if (savedPaths.value.isNotEmpty)
+          SizedBox(
+            height: 45,
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 7),
+              scrollDirection: Axis.horizontal,
+              itemCount: savedPaths.value.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 7),
+              itemBuilder: (context, index) {
+                final path = savedPaths.value[index];
+                return ChoiceChip(
+                  avatar: const Icon(Icons.folder_outlined, size: 16),
+                  label: Text(
+                    path == '/' ? '共享存储' : p.posix.basename(path),
+                  ),
+                  selected: currentPath.value == path,
+                  onSelected: (_) => currentPath.value = path,
+                );
+              },
+            ),
+          ),
         const Divider(height: 1),
         Expanded(
           child: loading.value

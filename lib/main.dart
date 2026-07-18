@@ -68,6 +68,8 @@ class HomePage extends HookConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final permissionGranted = useState(!Platform.isAndroid);
     final currentTab = useState(0);
+    final peerFullscreen = useState(false);
+    final peerFullscreenActive = currentTab.value == 1 && peerFullscreen.value;
 
     Future<void> refreshPermission() async {
       if (!Platform.isAndroid) return;
@@ -95,22 +97,25 @@ class HomePage extends HookConsumerWidget {
     }, const <Object?>[]);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          <String>['浏览器访问', '手机互传', '系统配置', '文本消息'][currentTab.value],
-        ),
-        actions: currentTab.value == 0
-            ? <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Center(
-                    child: Text(server.isRunning ? '服务运行中' : '服务已停止'),
-                  ),
-                ),
-              ]
-            : null,
-      ),
+      appBar: peerFullscreenActive
+          ? null
+          : AppBar(
+              title: Text(
+                <String>['浏览器访问', '手机互传', '系统配置', '文本消息'][currentTab.value],
+              ),
+              actions: currentTab.value == 0
+                  ? <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: Center(
+                          child: Text(server.isRunning ? '服务运行中' : '服务已停止'),
+                        ),
+                      ),
+                    ]
+                  : null,
+            ),
       body: SafeArea(
+        top: !peerFullscreenActive,
         child: IndexedStack(
           index: currentTab.value,
           children: <Widget>[
@@ -125,7 +130,11 @@ class HomePage extends HookConsumerWidget {
               },
             ),
             settings.when(
-              data: (value) => PeerTransferPage(settings: value),
+              data: (value) => PeerTransferPage(
+                settings: value,
+                isFullscreen: peerFullscreenActive,
+                onFullscreenChanged: (value) => peerFullscreen.value = value,
+              ),
               error: (error, _) => Center(child: Text('互传配置加载失败：$error')),
               loading: () => const Center(child: CircularProgressIndicator()),
             ),
@@ -141,32 +150,37 @@ class HomePage extends HookConsumerWidget {
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentTab.value,
-        onDestinationSelected: (index) => currentTab.value = index,
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
-            icon: Icon(Icons.language_rounded),
-            selectedIcon: Icon(Icons.language),
-            label: '浏览器访问',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.swap_horiz_rounded),
-            selectedIcon: Icon(Icons.swap_horizontal_circle_rounded),
-            label: '手机互传',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tune_rounded),
-            selectedIcon: Icon(Icons.tune),
-            label: '系统配置',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline_rounded),
-            selectedIcon: Icon(Icons.chat_bubble_rounded),
-            label: '文本消息',
-          ),
-        ],
-      ),
+      bottomNavigationBar: peerFullscreenActive
+          ? null
+          : NavigationBar(
+              selectedIndex: currentTab.value,
+              onDestinationSelected: (index) {
+                peerFullscreen.value = false;
+                currentTab.value = index;
+              },
+              destinations: const <NavigationDestination>[
+                NavigationDestination(
+                  icon: Icon(Icons.language_rounded),
+                  selectedIcon: Icon(Icons.language),
+                  label: '浏览器访问',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.swap_horiz_rounded),
+                  selectedIcon: Icon(Icons.swap_horizontal_circle_rounded),
+                  label: '手机互传',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.tune_rounded),
+                  selectedIcon: Icon(Icons.tune),
+                  label: '系统配置',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.chat_bubble_outline_rounded),
+                  selectedIcon: Icon(Icons.chat_bubble_rounded),
+                  label: '文本消息',
+                ),
+              ],
+            ),
     );
   }
 }
@@ -500,6 +514,9 @@ class _SettingsPanel extends HookConsumerWidget {
     final pathController = useTextEditingController(text: settings.defaultPath);
     final uploadConflictPolicy = useState(settings.uploadConflictPolicy);
     final receiveDirectory = useState(settings.receiveDirectory);
+    final receiveDirectories = useState<List<String>>(
+      List<String>.of(settings.receiveDirectories),
+    );
     final askReceiveDirectory = useState(settings.askReceiveDirectory);
     final autoExtractZip = useState(settings.autoExtractZip);
     final deleteZipAfterExtract = useState(settings.deleteZipAfterExtract);
@@ -597,13 +614,57 @@ class _SettingsPanel extends HookConsumerWidget {
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () async {
             final selected = await showReceiveDirectoryPicker(
-              context,
-              ref,
-              receiveDirectory.value,
+              context: context,
+              ref: ref,
+              initialPath: receiveDirectory.value,
+              quickPaths: receiveDirectories.value,
+              onSavePath: (path) async {
+                final paths = <String>{
+                  ...receiveDirectories.value,
+                  path,
+                }.toList();
+                receiveDirectories.value = paths;
+                settings.receiveDirectories = paths;
+                await ref
+                    .read(settingsRepositoryProvider)
+                    .update(receiveDirectories: paths);
+              },
             );
-            if (selected != null) receiveDirectory.value = selected;
+            if (selected != null) {
+              receiveDirectory.value = selected;
+              receiveDirectories.value = <String>{
+                ...receiveDirectories.value,
+                selected,
+              }.toList();
+            }
           },
         ),
+        if (receiveDirectories.value.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: receiveDirectories.value.map((path) {
+              return InputChip(
+                avatar: const Icon(Icons.folder_outlined, size: 17),
+                label: Text(path),
+                selected: receiveDirectory.value == path,
+                onPressed: () => receiveDirectory.value = path,
+                onDeleted: receiveDirectories.value.length > 1
+                    ? () {
+                        final paths = receiveDirectories.value
+                            .where((item) => item != path)
+                            .toList();
+                        receiveDirectories.value = paths;
+                        if (receiveDirectory.value == path) {
+                          receiveDirectory.value = paths.first;
+                        }
+                      }
+                    : null,
+              );
+            }).toList(),
+          ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('每次接收文件时选择目录'),
@@ -661,11 +722,11 @@ class _SettingsPanel extends HookConsumerWidget {
                             : pathController.text.trim(),
                         uploadConflictPolicy: uploadConflictPolicy.value,
                         receiveDirectory: receiveDirectory.value,
+                        receiveDirectories: receiveDirectories.value,
                         askReceiveDirectory: askReceiveDirectory.value,
                         autoExtractZip: autoExtractZip.value,
                         deleteZipAfterExtract: deleteZipAfterExtract.value,
                       );
-                  ref.invalidate(settingsProvider);
                   saving.value = false;
                   if (context.mounted) {
                     ScaffoldMessenger.of(context)

@@ -71,6 +71,8 @@ class AppSettings {
 
   String receiveDirectory = defaultReceiveDirectory;
 
+  List<String> receiveDirectories = <String>[defaultReceiveDirectory];
+
   bool askReceiveDirectory = false;
 
   bool autoExtractZip = false;
