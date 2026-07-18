@@ -57,9 +57,9 @@ function configureMobileAppViewport() {
   viewport.content = [
     `width=${Math.round(layoutWidth)}`,
     `initial-scale=${initialScale.toFixed(4)}`,
-    'minimum-scale=0.5',
-    'maximum-scale=5.0',
-    'user-scalable=yes',
+    `minimum-scale=${initialScale.toFixed(4)}`,
+    `maximum-scale=${initialScale.toFixed(4)}`,
+    'user-scalable=no',
     'viewport-fit=cover',
   ].join(', ');
 }
@@ -1462,6 +1462,7 @@ document.addEventListener('dblclick', (event) => {
   if (isMobileViewport() && mobileSelectionMode !== 'normal') return;
   const item = target.closest<HTMLElement>('[data-entry-path]');
   if (!item || currentView !== 'files') return;
+  event.preventDefault();
   const entry = entries.find((candidate) => candidate.path === item.dataset.entryPath);
   if (entry) openEntry(entry);
 });

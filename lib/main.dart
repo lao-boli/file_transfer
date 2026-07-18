@@ -137,7 +137,6 @@ class HomePage extends HookConsumerWidget {
                   : null,
             ),
       body: SafeArea(
-        top: !peerFullscreenActive,
         child: IndexedStack(
           index: currentTab.value,
           children: <Widget>[

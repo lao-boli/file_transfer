@@ -51,6 +51,7 @@ class PeerTransferPage extends HookConsumerWidget {
     final controller = useMemoized(() {
       final value = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..enableZoom(false)
         ..setBackgroundColor(const Color(0xFFF8FAF8))
         ..addJavaScriptChannel(
           'FileTransferMobile',
