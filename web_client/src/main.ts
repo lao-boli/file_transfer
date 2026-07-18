@@ -411,13 +411,11 @@ async function startMessageSync() {
       const payload = await api<{ messages: TextMessage[] }>(`/api/messages/wait?after=${lastMessageId}`);
       status.classList.remove('reconnecting');
       label.textContent = '实时同步';
-      const knownIds = new Set(messages.map((message) => message.id));
-      const newMessages = payload.messages.filter((message) => !knownIds.has(message.id));
-      if (newMessages.length) {
-        messages.push(...newMessages);
-        messages.sort((left, right) => left.id - right.id);
-        if (messages.length > 200) messages = messages.slice(-200);
-        lastMessageId = messages[messages.length - 1].id;
+      const changed = payload.messages.length !== messages.length
+        || payload.messages.some((message, index) => message.id !== messages[index]?.id);
+      messages = payload.messages;
+      lastMessageId = messages.length ? messages[messages.length - 1].id : 0;
+      if (changed) {
         renderMessages();
       }
     } catch (error) {
@@ -436,7 +434,7 @@ function renderMessages() {
   }
   messageList.innerHTML = messages.map((message) => `
     <article class="web-message ${message.source === 'web' ? 'from-web' : 'from-app'}">
-      <div class="message-body">${escapeHtml(message.content)}</div>
+      <div class="message-body">${renderMessageContent(message.content)}</div>
       <footer><span>${message.source === 'web' ? '网页' : '手机'}</span><time>${formatMessageTime(message.createdAt)}</time></footer>
     </article>`).join('');
   if (nearBottom || messages.length <= 200) {
@@ -1941,5 +1939,29 @@ function formatGalleryDay(key: string) {
   return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(date);
 }
 function escapeHtml(value: string) { return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]!)); }
+
+function renderMessageContent(value: string) {
+  const expression = /(?:(?:https?|ftp):\/\/|www\.)[^\s<>{}\[\]]+/gi;
+  const trailingCharacters = '.,!?;:，。！？；：)）]】';
+  let offset = 0;
+  let html = '';
+  for (const match of value.matchAll(expression)) {
+    const start = match.index ?? 0;
+    let link = match[0];
+    let trailing = '';
+    while (link && trailingCharacters.includes(link[link.length - 1])) {
+      trailing = link[link.length - 1] + trailing;
+      link = link.slice(0, -1);
+    }
+    html += escapeHtml(value.slice(offset, start));
+    if (link) {
+      const href = link.toLowerCase().startsWith('www.') ? `http://${link}` : link;
+      html += `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link)}</a>`;
+    }
+    html += escapeHtml(trailing);
+    offset = start + match[0].length;
+  }
+  return html + escapeHtml(value.slice(offset));
+}
 
 initialize();

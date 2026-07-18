@@ -53,6 +53,25 @@ class MessageRepository {
     }
   }
 
+  Future<bool> delete(int id) {
+    return _isar.writeTxn(() => _isar.textMessages.delete(id));
+  }
+
+  Future<List<TextMessage>> waitForChanges({
+    required int afterId,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final change = _isar.textMessages.watchLazy().first;
+    final existing = await list(afterId: afterId);
+    if (existing.isNotEmpty) return list();
+    try {
+      await change.timeout(timeout);
+    } on TimeoutException {
+      // 超时后仍返回快照，用于校准删除等状态。
+    }
+    return list();
+  }
+
   Future<List<TextMessage>> waitForNewMessages({
     required int afterId,
     Duration timeout = const Duration(seconds: 25),

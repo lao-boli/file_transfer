@@ -6,6 +6,7 @@ import 'package:file_transfer/peer_transfer_page.dart';
 import 'package:file_transfer/providers/app_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:isar/isar.dart';
 import 'package:path_provider/path_provider.dart';
@@ -477,47 +478,304 @@ class _MessageBubble extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fromApp = message.source == 'app';
+    final selecting = useState(false);
+    final links = useMemoized(
+      () => _extractMessageLinks(message.content),
+      <Object?>[message.content],
+    );
     final time = message.createdAt.toLocal();
     final timeLabel =
         '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-    return Align(
-      alignment: fromApp ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
-        ),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-        decoration: BoxDecoration(
-          color: fromApp
-              ? Theme.of(context).colorScheme.primaryContainer
-              : Colors.white,
-          borderRadius: BorderRadius.circular(15).copyWith(
-            bottomRight: fromApp ? const Radius.circular(4) : null,
-            bottomLeft: fromApp ? null : const Radius.circular(4),
-          ),
-          border: fromApp
-              ? null
-              : Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SelectableText(message.content),
-            const SizedBox(height: 5),
-            Text(
-              '${fromApp ? '手机' : '网页'} · $timeLabel',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    final textSpan = _buildMessageTextSpan(context, message.content, links);
+
+    Future<void> copyText(String text, String message) async {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    }
+
+    Future<void> copyLink() async {
+      if (links.isEmpty) return;
+      if (links.length == 1) {
+        await copyText(links.first.value, '链接已复制');
+        return;
+      }
+      final selectedLink = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                title: const Text('选择要复制的链接'),
+                subtitle: Text('共 ${links.length} 个链接'),
+              ),
+              ...links.map(
+                (link) => ListTile(
+                  leading: const Icon(Icons.link_rounded),
+                  title: Text(
+                    link.value,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  onTap: () => Navigator.pop(sheetContext, link.value),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+      if (selectedLink != null) {
+        await copyText(selectedLink, '链接已复制');
+      }
+    }
+
+    Future<void> deleteMessage() async {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('删除这条消息？'),
+          content: Text(
+            message.content,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('删除'),
             ),
           ],
         ),
+      );
+      if (confirmed != true) return;
+      final deleted =
+          await ref.read(messageRepositoryProvider).delete(message.id);
+      if (!deleted && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('消息已不存在')),
+        );
+      }
+    }
+
+    Future<void> showActions(LongPressStartDetails details) async {
+      final overlay =
+          Overlay.of(context).context.findRenderObject()! as RenderBox;
+      final action = await showMenu<_MessageAction>(
+        context: context,
+        position: RelativeRect.fromRect(
+          Rect.fromLTWH(
+            details.globalPosition.dx,
+            details.globalPosition.dy,
+            1,
+            1,
+          ),
+          Offset.zero & overlay.size,
+        ),
+        items: <PopupMenuEntry<_MessageAction>>[
+          const PopupMenuItem<_MessageAction>(
+            value: _MessageAction.copy,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.copy_rounded),
+              title: Text('复制'),
+            ),
+          ),
+          const PopupMenuItem<_MessageAction>(
+            value: _MessageAction.select,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.text_fields_rounded),
+              title: Text('选择复制'),
+            ),
+          ),
+          PopupMenuItem<_MessageAction>(
+            value: _MessageAction.copyLink,
+            enabled: links.isNotEmpty,
+            child: ListTile(
+              enabled: links.isNotEmpty,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.link_rounded),
+              title: const Text('复制链接'),
+              subtitle: links.isEmpty ? const Text('消息中没有链接') : null,
+            ),
+          ),
+          const PopupMenuDivider(),
+          PopupMenuItem<_MessageAction>(
+            value: _MessageAction.delete,
+            child: ListTile(
+              textColor: Theme.of(context).colorScheme.error,
+              iconColor: Theme.of(context).colorScheme.error,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: const Text('删除消息'),
+            ),
+          ),
+        ],
+      );
+      switch (action) {
+        case _MessageAction.copy:
+          await copyText(message.content, '消息已复制');
+          break;
+        case _MessageAction.select:
+          selecting.value = true;
+          break;
+        case _MessageAction.copyLink:
+          await copyLink();
+          break;
+        case _MessageAction.delete:
+          await deleteMessage();
+          break;
+        case null:
+          break;
+      }
+    }
+
+    final bubble = Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+      ),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+      decoration: BoxDecoration(
+        color: fromApp
+            ? Theme.of(context).colorScheme.primaryContainer
+            : Colors.white,
+        borderRadius: BorderRadius.circular(15).copyWith(
+          bottomRight: fromApp ? const Radius.circular(4) : null,
+          bottomLeft: fromApp ? null : const Radius.circular(4),
+        ),
+        border: fromApp
+            ? null
+            : Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (selecting.value) ...<Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '长按文字并拖动选择范围',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: '退出选择',
+                  onPressed: () => selecting.value = false,
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                ),
+              ],
+            ),
+            SelectableText.rich(textSpan),
+          ] else
+            Text.rich(textSpan),
+          const SizedBox(height: 5),
+          Text(
+            '${fromApp ? '手机' : '网页'} · $timeLabel',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ],
       ),
     );
+
+    return Align(
+      alignment: fromApp ? Alignment.centerRight : Alignment.centerLeft,
+      child: selecting.value
+          ? bubble
+          : GestureDetector(onLongPressStart: showActions, child: bubble),
+    );
   }
+}
+
+enum _MessageAction { copy, select, copyLink, delete }
+
+class _MessageLink {
+  const _MessageLink({
+    required this.start,
+    required this.end,
+    required this.value,
+  });
+
+  final int start;
+  final int end;
+  final String value;
+}
+
+List<_MessageLink> _extractMessageLinks(String text) {
+  final expression = RegExp(
+    r'(?:(?:https?|ftp)://|www\.)[^\s<>{}\[\]]+',
+    caseSensitive: false,
+  );
+  const trailing = '.,!?;:，。！？；：)）]】';
+  return expression
+      .allMatches(text)
+      .map((match) {
+        var end = match.end;
+        while (end > match.start && trailing.contains(text[end - 1])) {
+          end--;
+        }
+        return _MessageLink(
+          start: match.start,
+          end: end,
+          value: text.substring(match.start, end),
+        );
+      })
+      .where((link) => link.end > link.start)
+      .toList();
+}
+
+TextSpan _buildMessageTextSpan(
+  BuildContext context,
+  String text,
+  List<_MessageLink> links,
+) {
+  final spans = <InlineSpan>[];
+  var offset = 0;
+  for (final link in links) {
+    if (link.start > offset) {
+      spans.add(TextSpan(text: text.substring(offset, link.start)));
+    }
+    spans.add(
+      TextSpan(
+        text: text.substring(link.start, link.end),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.underline,
+          decorationColor: Theme.of(context).colorScheme.primary,
+        ),
+      ),
+    );
+    offset = link.end;
+  }
+  if (offset < text.length) spans.add(TextSpan(text: text.substring(offset)));
+  return TextSpan(
+    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+    children: spans,
+  );
 }
 
 class _SettingsPanel extends HookConsumerWidget {

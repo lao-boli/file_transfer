@@ -344,6 +344,8 @@ tr:hover .row-actions .icon-button { opacity: 1; }
 .web-message { max-width: min(680px,78%); padding: 13px 15px 9px; border: 1px solid #dfe7e2; border-radius: 15px 15px 15px 4px; background: #fff; box-shadow: 0 5px 18px rgba(38,65,52,.045); animation: message-in .22s both; }
 .web-message.from-web { align-self: flex-end; border-color: #cce7d9; border-radius: 15px 15px 4px 15px; background: #e8f6ef; }
 .message-body { color: #26362e; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-body a { color: #087f5b; font-weight: 700; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+.message-body a:hover { color: #055f45; }
 .web-message footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 7px; color: #91a099; font-size: 9px; }
 .web-message footer span { font-weight: 700; }
 .message-compose { display: flex; align-items: flex-end; gap: 10px; padding: 14px 42px 18px; border-top: 1px solid var(--line); background: rgba(255,255,255,.95); backdrop-filter: blur(14px); }

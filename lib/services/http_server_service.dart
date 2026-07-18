@@ -70,6 +70,7 @@ class HttpServerService {
     router.get('/api/messages', _getMessages);
     router.get('/api/messages/wait', _waitForMessages);
     router.post('/api/messages', _sendMessage);
+    router.delete('/api/messages', _deleteMessage);
     router.get('/api/gallery/albums', _getAlbums);
     router.get('/api/gallery/photos', _getAlbumPhotos);
     router.get('/api/gallery/thumbnail', _getGalleryThumbnail);
@@ -447,8 +448,7 @@ class HttpServerService {
   Future<Response> _waitForMessages(Request request) async {
     final afterId =
         int.tryParse(request.url.queryParameters['after'] ?? '') ?? 0;
-    final messages =
-        await _messageRepository.waitForNewMessages(afterId: afterId);
+    final messages = await _messageRepository.waitForChanges(afterId: afterId);
     return _json(<String, dynamic>{
       'messages': messages.map(_messageJson).toList(),
     });
@@ -462,6 +462,17 @@ class HttpServerService {
       source: 'web',
     );
     return _json(_messageJson(message), status: 201);
+  }
+
+  Future<Response> _deleteMessage(Request request) async {
+    final id = int.tryParse(request.url.queryParameters['id'] ?? '');
+    if (id == null) {
+      return _json(<String, dynamic>{'error': '消息 ID 无效'}, status: 400);
+    }
+    final deleted = await _messageRepository.delete(id);
+    return deleted
+        ? Response(204)
+        : _json(<String, dynamic>{'error': '消息不存在'}, status: 404);
   }
 
   Future<Response> _getAlbums(Request request) async {
