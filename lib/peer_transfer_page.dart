@@ -29,6 +29,8 @@ class PeerTransferPage extends HookConsumerWidget {
     final savedAddresses = useState<List<String>>(
       List<String>.of(settings.peerAddresses),
     );
+    final fullscreenRef = useRef(isFullscreen)..value = isFullscreen;
+    final controllerRef = useRef<WebViewController?>(null);
     final addressController = useTextEditingController(
       text: settings.lastPeerAddress.isNotEmpty
           ? settings.lastPeerAddress
@@ -62,7 +64,12 @@ class PeerTransferPage extends HookConsumerWidget {
               pageError.value = null;
               loadingProgress.value = 0;
             },
-            onPageFinished: (_) => loadingProgress.value = 100,
+            onPageFinished: (_) {
+              loadingProgress.value = 100;
+              controllerRef.value?.runJavaScript(
+                _fullscreenScript(fullscreenRef.value),
+              );
+            },
             onWebResourceError: (error) {
               if (error.isForMainFrame ?? true) {
                 pageError.value = error.description;
@@ -72,6 +79,7 @@ class PeerTransferPage extends HookConsumerWidget {
         );
       if (value.platform is AndroidWebViewController) {
         final androidController = value.platform as AndroidWebViewController;
+        androidController.setUseWideViewPort(true);
         androidController.setOnShowFileSelector((params) async {
           final result = await FilePicker.platform.pickFiles(
             allowMultiple: params.mode == FileSelectorMode.openMultiple,
@@ -85,12 +93,27 @@ class PeerTransferPage extends HookConsumerWidget {
               <String>[];
         });
       }
+      controllerRef.value = value;
       return value;
     }, const <Object?>[]);
 
+    useEffect(() {
+      if (hasLoadedPage.value) {
+        controller.runJavaScript(_fullscreenScript(isFullscreen));
+      }
+      return null;
+    }, <Object?>[controller, hasLoadedPage.value, isFullscreen]);
+
     Future<void> receive(String message) async {
       final payload = jsonDecode(message);
-      if (payload is! Map<String, dynamic> || payload['type'] != 'download') {
+      if (payload is! Map<String, dynamic>) {
+        return;
+      }
+      if (payload['type'] == 'exitFullscreen') {
+        onFullscreenChanged(false);
+        return;
+      }
+      if (payload['type'] != 'download') {
         return;
       }
       final request = PeerDownloadRequest.fromJson(payload);
@@ -280,26 +303,25 @@ class PeerTransferPage extends HookConsumerWidget {
                           ),
                         ),
                       ),
-                    Positioned(
-                      top: isFullscreen
-                          ? MediaQuery.paddingOf(context).top + 8
-                          : 10,
-                      right: 10,
-                      child: Material(
-                        color: Colors.white.withValues(alpha: .92),
-                        elevation: 3,
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          tooltip: isFullscreen ? '退出全屏' : '全屏浏览',
-                          onPressed: () => onFullscreenChanged(!isFullscreen),
-                          icon: Icon(
-                            isFullscreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded,
+                    if (!isFullscreen)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Material(
+                          color: Colors.white.withValues(alpha: .9),
+                          elevation: 2,
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            tooltip: '全屏浏览',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => onFullscreenChanged(true),
+                            icon: const Icon(
+                              Icons.fullscreen_rounded,
+                              size: 21,
+                            ),
                           ),
                         ),
                       ),
-                    ),
                   ],
                 )
               : const _PeerEmptyState(),
@@ -652,4 +674,8 @@ String _formatBytes(int bytes) {
     return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
   }
   return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
+}
+
+String _fullscreenScript(bool enabled) {
+  return "document.body.classList.toggle('app-fullscreen', $enabled);";
 }

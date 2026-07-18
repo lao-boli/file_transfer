@@ -42,13 +42,35 @@ class FileTransferApp extends HookConsumerWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFFF4F7F4),
         useMaterial3: true,
+        visualDensity: VisualDensity.compact,
         appBarTheme: const AppBarTheme(
+          toolbarHeight: 48,
           backgroundColor: Color(0xFFF4F7F4),
           surfaceTintColor: Colors.transparent,
           scrolledUnderElevation: 0,
+          titleTextStyle: TextStyle(
+            color: Color(0xFF1D2924),
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          height: 60,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          labelTextStyle: WidgetStatePropertyAll(
+            TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+          ),
+          iconTheme: WidgetStatePropertyAll(IconThemeData(size: 21)),
+        ),
+        listTileTheme: const ListTileThemeData(
+          dense: true,
+          minVerticalPadding: 5,
+          minLeadingWidth: 34,
         ),
         dividerTheme: const DividerThemeData(color: Color(0xFFDDE6E0)),
         inputDecorationTheme: const InputDecorationTheme(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           border: OutlineInputBorder(),
           filled: true,
           fillColor: Colors.white,

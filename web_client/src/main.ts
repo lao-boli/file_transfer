@@ -47,6 +47,23 @@ type PreviewItem = {
   key: string;
 };
 
+function configureMobileAppViewport() {
+  if (!usingMobileReceiver()) return;
+  const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!viewport) return;
+  const deviceWidth = Math.max(320, window.innerWidth);
+  const layoutWidth = deviceWidth < 560 ? 480 : deviceWidth;
+  const initialScale = Math.min(1, deviceWidth / layoutWidth);
+  viewport.content = [
+    `width=${Math.round(layoutWidth)}`,
+    `initial-scale=${initialScale.toFixed(4)}`,
+    'minimum-scale=0.5',
+    'maximum-scale=5.0',
+    'user-scalable=yes',
+    'viewport-fit=cover',
+  ].join(', ');
+}
+
 type UploadConflict = {
   index: number;
   name: string;
@@ -98,6 +115,7 @@ type GalleryPhoto = {
 };
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
+configureMobileAppViewport();
 let currentPath = '/';
 let entries: FileEntry[] = [];
 let favorites: string[] = [];
@@ -171,12 +189,13 @@ app.innerHTML = `
     <symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="select-free" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="m14.5 17 2 2 4-5"/></symbol>
     <symbol id="select-range" viewBox="0 0 24 24"><path d="M5 8V5h14v3M5 16v3h14v-3"/><circle cx="7" cy="12" r="1.5"/><circle cx="17" cy="12" r="1.5"/><path d="M9.5 12h5"/></symbol>
+    <symbol id="fullscreen-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
   </svg>
   <div class="shell">
     <aside class="sidebar">
       <button class="mobile-drawer-close icon-button" data-close-mobile-drawer aria-label="关闭菜单">${icon('close')}</button>
       <button class="brand" data-root><span class="brand-mark">${icon('folder')}</span><span><strong>文件站</strong><small>LOCAL TRANSFER</small></span></button>
-      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="gallery">${icon('image')}<span>手机相册</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button></nav>
+      <nav><button class="nav-item active" data-view="files">${icon('folder')}<span>文件浏览器</span></button><button class="nav-item" data-view="gallery">${icon('image')}<span>手机相册</span></button><button class="nav-item" data-view="messages">${icon('message')}<span>文本消息</span></button><button class="nav-item mobile-app-fullscreen-only" data-exit-app-fullscreen>${icon('fullscreen-exit')}<span>退出全屏</span></button></nav>
       <section class="side-section">
         <div class="side-title"><span>常用目录</span><button class="icon-button" title="收藏当前目录" data-add-favorite>${icon('star')}</button></div>
         <div id="favorites"></div>
@@ -261,6 +280,7 @@ app.innerHTML = `
     <div id="context-menu" class="context-menu" role="menu" hidden><header><strong id="context-name"></strong><small id="context-type"></small></header><button data-context-action="open">${icon('open')}<span>打开</span></button><button data-context-action="download">${icon('download')}<span>下载</span></button><i></i><button data-context-action="rename">${icon('rename')}<span>重命名</span></button><button data-context-action="copy">${icon('copy')}<span>复制</span></button><button data-context-action="cut">${icon('cut')}<span>剪切</span></button><button class="danger" data-context-action="delete">${icon('trash')}<span>删除</span></button><i></i><button data-context-action="favorite">${icon('star')}<span>添加到侧边栏</span></button></div>
     <div id="toast" class="toast"></div>
   </div>`;
+document.body.classList.toggle('mobile-app', usingMobileReceiver());
 
 const fileList = document.querySelector<HTMLTableSectionElement>('#file-list')!;
 const fileGrid = document.querySelector<HTMLDivElement>('#file-grid')!;
@@ -1316,6 +1336,11 @@ document.addEventListener('contextmenu', (event) => {
 
 document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest('[data-exit-app-fullscreen]')) {
+    window.FileTransferMobile?.postMessage(JSON.stringify({ type: 'exitFullscreen' }));
+    closeMobileDrawer();
+    return;
+  }
   if (target.closest('[data-mobile-selection-trigger]')) {
     const popup = document.querySelector<HTMLDivElement>('#mobile-selection-popup')!;
     setMobileSelectionPopup(popup.hidden);
