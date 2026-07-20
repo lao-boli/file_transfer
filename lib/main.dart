@@ -4,6 +4,7 @@ import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/models/text_message.dart';
 import 'package:file_transfer/peer_transfer_page.dart';
 import 'package:file_transfer/providers/app_providers.dart';
+import 'package:file_transfer/theme/app_color_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter/services.dart';
@@ -35,48 +36,7 @@ class FileTransferApp extends HookConsumerWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: '局域网文件站',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF178A61),
-          brightness: Brightness.light,
-          surface: const Color(0xFFFBFDFB),
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF4F7F4),
-        useMaterial3: true,
-        visualDensity: VisualDensity.compact,
-        appBarTheme: const AppBarTheme(
-          toolbarHeight: 48,
-          backgroundColor: Color(0xFFF4F7F4),
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-          titleTextStyle: TextStyle(
-            color: Color(0xFF1D2924),
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        navigationBarTheme: const NavigationBarThemeData(
-          height: 60,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          labelTextStyle: WidgetStatePropertyAll(
-            TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
-          ),
-          iconTheme: WidgetStatePropertyAll(IconThemeData(size: 21)),
-        ),
-        listTileTheme: const ListTileThemeData(
-          dense: true,
-          minVerticalPadding: 5,
-          minLeadingWidth: 34,
-        ),
-        dividerTheme: const DividerThemeData(color: Color(0xFFDDE6E0)),
-        inputDecorationTheme: const InputDecorationTheme(
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          border: OutlineInputBorder(),
-          filled: true,
-          fillColor: Colors.white,
-        ),
-      ),
+      theme: buildAppTheme(),
       home: const HomePage(),
     );
   }
@@ -291,18 +251,21 @@ class _ServerPanel extends HookConsumerWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: SelectableText(
                 address,
-                style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF137650)),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           ),
         if (server.error != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Text(server.error!,
-                style: const TextStyle(color: Colors.redAccent)),
+            child: Text(
+              server.error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         const Divider(height: 40),
       ],
@@ -652,7 +615,7 @@ class _MessageBubble extends HookConsumerWidget {
       decoration: BoxDecoration(
         color: fromApp
             ? Theme.of(context).colorScheme.primaryContainer
-            : Colors.white,
+            : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(15).copyWith(
           bottomRight: fromApp ? const Radius.circular(4) : null,
           bottomLeft: fromApp ? null : const Radius.circular(4),

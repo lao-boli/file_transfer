@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:file_transfer/models/app_settings.dart';
 import 'package:file_transfer/providers/app_providers.dart';
 import 'package:file_transfer/services/peer_download_service.dart';
+import 'package:file_transfer/theme/app_color_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -60,7 +61,7 @@ class PeerTransferPage extends HookConsumerWidget {
       final value = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..enableZoom(false)
-        ..setBackgroundColor(const Color(0xFFF8FAF8))
+        ..setBackgroundColor(appColorPalette[50])
         ..addJavaScriptChannel(
           'FileTransferMobile',
           onMessageReceived: (message) =>
@@ -233,7 +234,7 @@ class PeerTransferPage extends HookConsumerWidget {
       children: <Widget>[
         if (!isFullscreen)
           Material(
-            color: const Color(0xFFF4F7F4),
+            color: appColorPalette[50],
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Row(
@@ -297,7 +298,7 @@ class PeerTransferPage extends HookConsumerWidget {
                     if (pageError.value != null)
                       Positioned.fill(
                         child: ColoredBox(
-                          color: const Color(0xFFF4F7F4),
+                          color: appColorPalette[50],
                           child: _ConnectionError(
                             message: pageError.value!,
                             onRetry: selectedAddress.value == null
@@ -311,7 +312,10 @@ class PeerTransferPage extends HookConsumerWidget {
                         top: 8,
                         right: 8,
                         child: Material(
-                          color: Colors.white.withValues(alpha: .9),
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surface
+                              .withValues(alpha: .9),
                           elevation: 2,
                           shape: const CircleBorder(),
                           child: IconButton(
@@ -736,7 +740,7 @@ class _DownloadProgressBar extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ratio = progress.total > 0 ? progress.loaded / progress.total : null;
     return Material(
-      color: const Color(0xFFEAF6F0),
+      color: appColorPalette[100],
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 9, 16, 10),
         child: Column(

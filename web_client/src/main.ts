@@ -1,4 +1,7 @@
 import './style.css';
+import { applyThemePalette } from './theme';
+
+applyThemePalette('#006BE6');
 
 declare global {
   interface Window {
